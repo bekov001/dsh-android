@@ -25,6 +25,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import app.dsh.mobile.data.Attachment
 import app.dsh.mobile.data.AttachmentLabel
 import app.dsh.mobile.data.AttachmentReader
+import app.dsh.mobile.data.PendingQuestion
+import app.dsh.mobile.data.QuestionAnswer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,6 +94,8 @@ fun ChatScreen(
     onStop: () -> Unit,
     onLoadEarlier: () -> Unit,
     onProblem: (String) -> Unit,
+    questions: List<PendingQuestion> = emptyList(),
+    onAnswer: (String, List<QuestionAnswer>) -> Unit = { _, _ -> },
 ) {
     Column(Modifier.fillMaxSize().background(Ink.Bg).systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -113,6 +117,11 @@ fun ChatScreen(
         }
         if (chat != null && error != null) {
             Text(error, color = Ink.Danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+        }
+        // Hidden only on this phone; the question stays answerable on the computer.
+        var hidden by remember { mutableStateOf(emptySet<String>()) }
+        questions.firstOrNull { it.callId !in hidden }?.let { pending ->
+            QuestionCard(pending, onAnswer = { onAnswer(pending.callId, it) }, onClose = { hidden = hidden + pending.callId })
         }
         Composer(placeholder = "Message ${agent.name}", running = chat?.running == true, onSend = onSend, onStop = onStop, onProblem = onProblem)
     }
