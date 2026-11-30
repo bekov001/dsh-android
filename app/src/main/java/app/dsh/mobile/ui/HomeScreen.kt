@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -49,6 +51,8 @@ fun HomeScreen(
     agents: List<Agent>,
     link: Link,
     demo: Boolean,
+    theme: ThemeMode,
+    onTheme: (ThemeMode) -> Unit,
     onOpen: (Agent) -> Unit,
     onAdd: () -> Unit,
     onRename: (Agent) -> Unit,
@@ -101,7 +105,7 @@ fun HomeScreen(
                 }
             }
         }
-        StatusRow(link, demo, onDisconnect)
+        StatusRow(link, demo, theme, onTheme, onDisconnect)
     }
 }
 
@@ -144,7 +148,7 @@ private fun AgentRow(agent: Agent, onOpen: () -> Unit, onRename: () -> Unit, onR
 }
 
 @Composable
-private fun StatusRow(link: Link, demo: Boolean, onDisconnect: () -> Unit) {
+private fun StatusRow(link: Link, demo: Boolean, theme: ThemeMode, onTheme: (ThemeMode) -> Unit, onDisconnect: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(
@@ -161,6 +165,14 @@ private fun StatusRow(link: Link, demo: Boolean, onDisconnect: () -> Unit) {
             Text(label, color = Ink.Muted, style = MaterialTheme.typography.bodyMedium)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Ink.Raised) {
+            for ((mode, label) in listOf(ThemeMode.System to "Theme: system", ThemeMode.Light to "Theme: light", ThemeMode.Dark to "Theme: dark")) {
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    trailingIcon = { if (mode == theme) Icon(Icons.Rounded.Check, "Selected", tint = Ink.Text, modifier = Modifier.size(18.dp)) },
+                    onClick = { menu = false; onTheme(mode) },
+                )
+            }
+            HorizontalDivider(color = Ink.Line)
             DropdownMenuItem(text = { Text(if (demo) "Exit demo" else "Disconnect", color = Ink.Danger) }, onClick = { menu = false; onDisconnect() })
         }
     }
