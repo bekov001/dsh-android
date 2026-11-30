@@ -136,6 +136,43 @@ class TranscriptTest {
         assertEquals(listOf("summary"), transcript.render().items.map { (it as ChatItem.User).text })
     }
 
+    private fun replacing(seq: Int, text: String, start: Int, end: Int) = json(
+        """{"type":"user/message","seq":$seq,"data":{"id":"u$seq","content":[{"type":"text","text":"$text"}],"source":{"kind":"user"}},"surfaceOp":{"op":"replace","startSeq":$start,"endSeq":$end}}""",
+    )
+
+    @Test
+    fun `a replace whose range runs backwards in seq order follows surface order instead of failing`() {
+        // A compaction summary (seq 50) stands in for 10..20, so the surface reads 50, 30, 40.
+        // The next compaction replaces 50 through 30: startSeq > endSeq, which once threw fromKey > toKey.
+        val transcript = Transcript()
+        transcript.event(user(10, "one"))
+        transcript.event(user(20, "two"))
+        transcript.event(user(30, "three"))
+        transcript.event(user(40, "four"))
+        transcript.event(replacing(50, "summary", start = 10, end = 20))
+        assertEquals(listOf("three", "four", "summary"), transcript.render().items.map { (it as ChatItem.User).text })
+
+        transcript.event(replacing(60, "summary two", start = 50, end = 30))
+        assertEquals(listOf("four", "summary two"), transcript.render().items.map { (it as ChatItem.User).text })
+    }
+
+    @Test
+    fun `a replace reaching before the loaded history shadows from the oldest node held`() {
+        val transcript = Transcript()
+        transcript.event(user(30, "three"))
+        transcript.event(user(40, "four"))
+        transcript.event(replacing(50, "summary", start = 5, end = 30))
+        assertEquals(listOf("four", "summary"), transcript.render().items.map { (it as ChatItem.User).text })
+    }
+
+    @Test
+    fun `a replace of nodes never loaded shadows nothing`() {
+        val transcript = Transcript()
+        transcript.event(user(30, "three"))
+        transcript.event(replacing(50, "summary", start = 5, end = 6))
+        assertEquals(listOf("three", "summary"), transcript.render().items.map { (it as ChatItem.User).text })
+    }
+
     @Test
     fun `older pages prepend and a failed turn shows its error`() {
         val transcript = Transcript()

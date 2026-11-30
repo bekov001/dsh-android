@@ -64,6 +64,20 @@ class LiveHostTest {
         }
         println("paging exercised=$paged")
 
+        // DSH_LIVE_DEEP=1 pages one session all the way back: compacted history carries the replace ranges.
+        if (System.getenv("DSH_LIVE_DEEP") == "1") {
+            val target = candidates.first()
+            var shot = withTimeout(30_000) { client.follow(target).first { it.items.isNotEmpty() } }
+            var pages = 0
+            while (shot.hasEarlier && pages < 200) {
+                client.loadEarlier(target)
+                shot = withTimeout(30_000) { client.follow(target).first() }
+                pages++
+            }
+            println("deep paging pages=$pages items=${shot.items.size} hasEarlier=${shot.hasEarlier}")
+            assertTrue(!shot.hasEarlier || pages == 200)
+        }
+
         // A second client holding only the stored credential must work without the link.
         assertTrue(DshClient(vault).folders().isNotEmpty())
     }

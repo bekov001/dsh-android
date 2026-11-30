@@ -25,6 +25,14 @@ internal fun JsonElement?.bool(): Boolean? = (this as? JsonPrimitive)?.booleanOr
  */
 class Transcript {
     private val events = TreeMap<Long, JsonObject>()
+
+    /**
+     * Seqs of the surface nodes in surface order. A `replace` names its range
+     * by surface position, and surface order stops matching seq order once a
+     * replacement node (with a high seq) stands in for older ones, so the
+     * range cannot be read off [events].
+     */
+    private val surface = ArrayList<Long>()
     private var cursorSeq = 0L
     private var more = false
     private var live: Live? = null
@@ -57,6 +65,7 @@ class Transcript {
         // A snapshot that starts past what is held leaves a gap: restart from it.
         if (first != null && oldest != null && first > (events.lastKey0() ?: 0) + 1) {
             events.clear()
+            surface.clear()
             oldest = null
         }
         if (oldest == null || (first != null && first <= oldest!!)) more = frame["hasMore"].bool() ?: false
@@ -103,7 +112,11 @@ class Transcript {
     /** An older page from `session/page`. */
     @Synchronized
     fun older(records: List<JsonObject>, hasMore: Boolean) {
+        // The page precedes everything held, so its surface nodes go in front.
+        val later = ArrayList(surface)
+        surface.clear()
         records.forEach { it["event"].obj()?.let(::store) }
+        surface.addAll(later)
         more = hasMore
     }
 
@@ -120,12 +133,31 @@ class Transcript {
     private fun store(event: JsonObject) {
         val seq = event["seq"].long() ?: return
         if (oldest == null || seq < oldest!!) oldest = seq
-        event["surfaceOp"].obj()?.takeIf { it["op"].str() == "replace" }?.let { op ->
-            val start = op["startSeq"].long() ?: seq
-            val end = op["endSeq"].long() ?: seq
-            events.subMap(start, true, end, true).clear()
+        when (val op = event["surfaceOp"]) {
+            null -> Unit
+            is JsonObject -> if (op["op"].str() == "replace") replace(seq, op) else surface += seq
+            else -> surface += seq
         }
         if (event["type"].str() in KEPT) events[seq] = event
+    }
+
+    /**
+     * Put `seq` in place of the surface nodes from `startSeq` through
+     * `endSeq`, both inclusive in surface order. When the start was never
+     * loaded (it lies before the oldest page held), the range runs from the
+     * oldest node held; when the end is missing too, nothing is shadowed.
+     */
+    private fun replace(seq: Long, op: JsonObject) {
+        val end = surface.indexOf(op["endSeq"].long() ?: seq)
+        val start = surface.indexOf(op["startSeq"].long() ?: seq).let { if (it < 0 && end >= 0) 0 else it }
+        if (start < 0 || end < start) {
+            surface += seq
+            return
+        }
+        val shadowed = surface.subList(start, end + 1)
+        shadowed.forEach { events.remove(it) }
+        shadowed.clear()
+        surface.add(start, seq)
     }
 
     private fun Live.apply(chunk: JsonObject) {
