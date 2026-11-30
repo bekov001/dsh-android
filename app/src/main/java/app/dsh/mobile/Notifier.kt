@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.dsh.mobile.data.Agent
 import app.dsh.mobile.data.HostEvent
+import app.dsh.mobile.data.plainText
 
 /** Notification channels and the notifications the app posts. */
 object Notifier {
@@ -63,18 +64,10 @@ object Notifier {
         .setSilent(true)
         .build()
 
-    /** A reply preview as plain text: notifications do not render markdown. */
-    fun plain(markdown: String): String = markdown
-        .replace(Regex("(?m)^\\s{0,3}(#{1,6}|>|[-*+]|\\d+[.)])\\s+"), "")
-        .replace(Regex("\\*\\*|__|`"), "")
-        .replace(Regex("\\[([^\\]]+)]\\([^)]*\\)"), "$1")
-        .replace(Regex("\\s+"), " ")
-        .trim()
-
     fun post(context: Context, agent: Agent, event: HostEvent) {
         if (!allowed(context)) return
         val (channel, text) = when (event) {
-            is HostEvent.TurnFinished -> REPLIES to plain(event.preview)
+            is HostEvent.TurnFinished -> REPLIES to plainText(event.preview)
             is HostEvent.QuestionAsked -> QUESTIONS to event.question.ifBlank { "Waiting for your answer" }
             is HostEvent.Pinged -> PINGS to event.message
         }

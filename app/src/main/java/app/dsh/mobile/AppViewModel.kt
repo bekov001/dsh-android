@@ -15,6 +15,7 @@ import app.dsh.mobile.data.QuestionAnswer
 import app.dsh.mobile.data.DshApi
 import app.dsh.mobile.data.Folder
 import app.dsh.mobile.data.SessionInfo
+import app.dsh.mobile.data.previewOf
 import app.dsh.mobile.data.wire.UnpairedException
 import app.dsh.mobile.ui.Accent
 import app.dsh.mobile.ui.ThemeMode
@@ -224,7 +225,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             is ChatItem.User -> last.text.ifBlank { last.attachments.joinToString { file -> file.name } }
                             else -> ""
                         }
-                        store.update(sessionId) { it.copy(preview = text.lineSequence().firstOrNull { l -> l.isNotBlank() }.orEmpty().take(120)) }
+                        store.update(sessionId) { it.copy(preview = previewOf(text)) }
                     }
                 }
         }

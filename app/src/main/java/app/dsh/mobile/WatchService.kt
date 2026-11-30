@@ -9,6 +9,7 @@ import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.dsh.mobile.data.HostEvent
+import app.dsh.mobile.data.previewOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,7 +47,7 @@ class WatchService : Service() {
         val agent = app.agents.agents.value.firstOrNull { it.sessionId == event.sessionId } ?: return
         if (event is HostEvent.TurnFinished) {
             app.agents.update(agent.sessionId) {
-                it.copy(preview = event.preview.lineSequence().firstOrNull { line -> line.isNotBlank() }.orEmpty().take(120), lastActivity = System.currentTimeMillis())
+                it.copy(preview = previewOf(event.preview), lastActivity = System.currentTimeMillis())
             }
         }
         // The user is looking at this chat: the reply or question is already on screen.
