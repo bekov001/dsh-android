@@ -8,6 +8,7 @@ import app.dsh.mobile.data.wire.Rpc
 import app.dsh.mobile.data.wire.SessionListValue
 import app.dsh.mobile.data.wire.SessionPageValue
 import app.dsh.mobile.data.wire.SessionRow
+import app.dsh.mobile.data.wire.UploadValue
 import app.dsh.mobile.data.wire.UnpairedException
 import app.dsh.mobile.data.wire.WireJson
 import app.dsh.mobile.data.wire.execute
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -31,6 +33,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.util.Base64
 import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -185,27 +188,48 @@ class DshClient(
         nudge(sessionId).tryEmit(Unit)
     }
 
-    override suspend fun send(sessionId: String, text: String) {
+    override suspend fun send(sessionId: String, text: String, attachments: List<Attachment>) {
         val requestId = UUID.randomUUID().toString()
         val transcript = transcripts.getOrPut(sessionId) { Transcript() }
-        transcript.optimistic(requestId, text)
+        transcript.optimistic(requestId, text, attachments.map { it.label })
         nudge(sessionId).tryEmit(Unit)
-        val request = buildJsonObject {
-            put("request", buildJsonObject {
-                put("requestId", requestId)
-                put("sessionId", sessionId)
-                put("mode", "queue")
-                put("content", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) })
-                put("clientTimeZone", TimeZone.getDefault().id)
-            })
-        }
         try {
-            online { rpc.call("session/prompt", request) }
+            online {
+                // A file is staged on the host first; the prompt then names it by receipt.
+                val receipts = attachments.filterNot { it.isImage }.associateWith { upload(sessionId, it) }
+                val request = buildJsonObject {
+                    put("request", buildJsonObject {
+                        put("requestId", requestId)
+                        put("sessionId", sessionId)
+                        put("mode", "queue")
+                        put("content", promptContent(text, attachments, receipts::getValue))
+                        put("clientTimeZone", TimeZone.getDefault().id)
+                    })
+                }
+                rpc.call("session/prompt", request)
+            }
         } catch (e: Exception) {
             transcript.dropOptimistic(requestId)
             nudge(sessionId).tryEmit(Unit)
-            throw if (e is RemoteException && e.code == "session/model-unavailable") IOException("This chat's model is unavailable on the computer.") else e
+            throw when ((e as? RemoteException)?.code) {
+                "session/model-unavailable" -> IOException("This chat's model is unavailable on the computer.")
+                "session/attachment-invalid" -> IOException("The computer rejected an attachment: ${e.message}")
+                else -> e
+            }
         }
+    }
+
+    /** `fileUploads/upload`: stage one file for this session and get the receipt a prompt can cite. */
+    private suspend fun upload(sessionId: String, file: Attachment): String {
+        val request = buildJsonObject {
+            put("agentId", sessionId)
+            put("request", buildJsonObject {
+                put("data", Base64.getEncoder().encodeToString(file.bytes))
+                put("name", file.name)
+            })
+        }
+        return rpc.call("fileUploads/upload", request, UploadValue.serializer())?.receiptId
+            ?: throw IOException("The computer did not accept ${file.name}.")
     }
 
     override suspend fun cancel(sessionId: String) {
@@ -223,6 +247,26 @@ class DshClient(
     }
 
     companion object {
+        /**
+         * The `content` of a prompt: the text if any, then each attachment in
+         * the order it was added. Images are inline base64 parts; every other
+         * file is a `file` part naming the receipt of its upload.
+         */
+        fun promptContent(text: String, attachments: List<Attachment>, receipt: (Attachment) -> String): JsonArray = buildJsonArray {
+            if (text.isNotBlank()) add(buildJsonObject { put("type", "text"); put("text", text) })
+            for (file in attachments) add(buildJsonObject {
+                if (file.isImage) {
+                    put("type", "image")
+                    put("mediaType", file.mediaType)
+                    put("data", Base64.getEncoder().encodeToString(file.bytes))
+                    put("name", file.name)
+                } else {
+                    put("type", "file")
+                    put("receiptId", receipt(file))
+                }
+            })
+        }
+
         /**
          * Group the host's flat session list by working folder, newest first.
          * Only `origin: "subagent"` rows are dropped. A parent id alone does not

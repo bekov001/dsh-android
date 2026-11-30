@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.dsh.mobile.data.Agent
 import app.dsh.mobile.data.AgentStore
+import app.dsh.mobile.data.Attachment
 import app.dsh.mobile.data.ChatItem
 import app.dsh.mobile.data.ChatSnapshot
 import app.dsh.mobile.data.DemoApi
@@ -161,7 +162,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .collect { snapshot ->
                     ui.update { it.copy(chat = snapshot) }
                     snapshot.items.lastOrNull { it is ChatItem.Assistant || it is ChatItem.User }?.let { last ->
-                        val text = if (last is ChatItem.Assistant) last.text else (last as ChatItem.User).text
+                        val text = when (last) {
+                            is ChatItem.Assistant -> last.text
+                            is ChatItem.User -> last.text.ifBlank { last.attachments.joinToString { file -> file.name } }
+                            else -> ""
+                        }
                         store.update(sessionId) { it.copy(preview = text.lineSequence().firstOrNull { l -> l.isNotBlank() }.orEmpty().take(120)) }
                     }
                 }
@@ -173,14 +178,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         ui.update { it.copy(screen = Screen.Home, chat = null, error = null) }
     }
 
-    fun send(text: String) {
+    fun send(text: String, attachments: List<Attachment> = emptyList()) {
         val chat = ui.value.screen as? Screen.Chat ?: return
-        if (text.isBlank()) return
+        if (text.isBlank() && attachments.isEmpty()) return
         viewModelScope.launch {
             ui.update { it.copy(error = null) }
-            runCatching { api.send(chat.sessionId, text.trim()) }.onFailure(::fail)
+            runCatching { api.send(chat.sessionId, text.trim(), attachments) }.onFailure(::fail)
         }
     }
+
+    /** Surface a problem the chat screen ran into, such as a file that is too large. */
+    fun report(message: String) = ui.update { it.copy(error = message) }
 
     fun stop() {
         val chat = ui.value.screen as? Screen.Chat ?: return

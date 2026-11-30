@@ -25,7 +25,8 @@ interface DshApi {
     /** Load the page before the oldest message held; the follow flow emits the result. */
     suspend fun loadEarlier(sessionId: String)
 
-    suspend fun send(sessionId: String, text: String)
+    /** Send a prompt. Images go inline, other files are uploaded first; either may be the whole message. */
+    suspend fun send(sessionId: String, text: String, attachments: List<Attachment> = emptyList())
 
     suspend fun cancel(sessionId: String)
 }

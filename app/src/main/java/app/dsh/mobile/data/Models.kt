@@ -25,10 +25,30 @@ data class Agent(
     val unread: Boolean = false,
 )
 
+/** A file or image picked for the next message, read into memory. */
+class Attachment(val name: String, val mediaType: String, val bytes: ByteArray) {
+    /** The host takes these four as inline images; anything else is uploaded as a file. */
+    val isImage: Boolean get() = mediaType in IMAGE_TYPES
+
+    val label: AttachmentLabel get() = AttachmentLabel(name, isImage)
+
+    companion object {
+        val IMAGE_TYPES = setOf("image/png", "image/jpeg", "image/webp", "image/gif")
+
+        /** Per-file ceiling. The bytes travel base64-encoded in one JSON request. */
+        const val MAX_BYTES = 20 * 1024 * 1024
+
+        const val MAX_PER_MESSAGE = 8
+    }
+}
+
+/** How an attachment shows in a message bubble. */
+data class AttachmentLabel(val name: String, val image: Boolean)
+
 sealed interface ChatItem {
     val id: String
 
-    data class User(override val id: String, val text: String) : ChatItem
+    data class User(override val id: String, val text: String, val attachments: List<AttachmentLabel> = emptyList()) : ChatItem
     data class Assistant(override val id: String, val text: String, val streaming: Boolean = false) : ChatItem
     data class Thinking(override val id: String, val text: String, val streaming: Boolean = false) : ChatItem
     data class Tool(override val id: String, val name: String, val detail: String, val state: ToolState) : ChatItem
