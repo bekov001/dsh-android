@@ -1,5 +1,32 @@
 package app.dsh.mobile.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import app.dsh.mobile.data.Attachment
+import app.dsh.mobile.data.AttachmentLabel
+import app.dsh.mobile.data.AttachmentReader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,9 +87,10 @@ fun ChatScreen(
     chat: ChatSnapshot?,
     error: String?,
     onBack: () -> Unit,
-    onSend: (String) -> Unit,
+    onSend: (String, List<Attachment>) -> Unit,
     onStop: () -> Unit,
     onLoadEarlier: () -> Unit,
+    onProblem: (String) -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(Ink.Bg).systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -85,7 +113,7 @@ fun ChatScreen(
         if (chat != null && error != null) {
             Text(error, color = Ink.Danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
         }
-        Composer(placeholder = "Message ${agent.name}", running = chat?.running == true, onSend = onSend, onStop = onStop)
+        Composer(placeholder = "Message ${agent.name}", running = chat?.running == true, onSend = onSend, onStop = onStop, onProblem = onProblem)
     }
 }
 
@@ -128,8 +156,9 @@ private fun Transcript(chat: ChatSnapshot, onLoadEarlier: () -> Unit) {
         }
         items(chat.items, key = { it.id }) { item ->
             when (item) {
-                is ChatItem.User -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                    SelectionContainer {
+                is ChatItem.User -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (file in item.attachments) AttachmentChip(file)
+                    if (item.text.isNotEmpty()) SelectionContainer {
                         Text(
                             item.text,
                             style = MaterialTheme.typography.bodyLarge,
@@ -181,40 +210,133 @@ private fun ToolRow(item: ChatItem.Tool) {
     }
 }
 
+/** One attachment as a pill: in a sent bubble, or removable above the draft. */
 @Composable
-private fun Composer(placeholder: String, running: Boolean, onSend: (String) -> Unit, onStop: () -> Unit) {
-    var draft by rememberSaveable { mutableStateOf("") }
+private fun AttachmentChip(file: AttachmentLabel, onRemove: (() -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
-            .border(1.dp, Ink.Line, RoundedCornerShape(26.dp)).clip(RoundedCornerShape(26.dp)).background(Ink.Surface)
-            .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.Bottom,
+        Modifier.widthIn(max = 260.dp).clip(RoundedCornerShape(14.dp)).background(Ink.Raised).padding(start = 10.dp, end = if (onRemove == null) 12.dp else 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.weight(1f).heightIn(min = 40.dp, max = 160.dp).padding(vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
-            if (draft.isEmpty()) Text(placeholder, color = Ink.Faint, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Ink.Text),
-                cursorBrush = SolidColor(Ink.Text),
-                modifier = Modifier.fillMaxWidth(),
-            )
+        Icon(if (file.image) Icons.Rounded.Image else Icons.AutoMirrored.Rounded.InsertDriveFile, null, tint = Ink.Muted, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            file.name,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.MiddleEllipsis,
+            modifier = Modifier.weight(1f, fill = false).padding(vertical = 9.dp),
+        )
+        if (onRemove != null) {
+            Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClickLabel = "Remove ${file.name}", onClick = onRemove), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Close, "Remove ${file.name}", tint = Ink.Muted, modifier = Modifier.size(16.dp))
+            }
         }
-        val canSend = draft.isNotBlank()
-        val stop = running && !canSend
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).background(if (canSend || stop) Ink.Text else Ink.Raised)
-                .clickable(enabled = canSend || stop, onClickLabel = if (stop) "Stop" else "Send") {
-                    if (stop) onStop() else { onSend(draft); draft = "" }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
-                if (stop) "Stop" else "Send",
-                tint = if (canSend || stop) Ink.Bg else Ink.Faint,
-                modifier = Modifier.size(22.dp),
-            )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Composer(
+    placeholder: String,
+    running: Boolean,
+    onSend: (String, List<Attachment>) -> Unit,
+    onStop: () -> Unit,
+    onProblem: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val draft = rememberTextFieldState()
+    // Bytes are held in memory, so the picked files do not survive process death.
+    val attachments = remember { mutableStateListOf<Attachment>() }
+    var menu by remember { mutableStateOf(false) }
+
+    fun add(file: Attachment) {
+        if (attachments.size >= Attachment.MAX_PER_MESSAGE) onProblem("A message takes at most ${Attachment.MAX_PER_MESSAGE} attachments.")
+        else attachments += file
+    }
+
+    /** Read picked or pasted URIs off the main thread; each failure is reported, the rest still attach. */
+    fun attach(uris: List<Uri>) {
+        scope.launch {
+            for (uri in uris) {
+                runCatching { withContext(Dispatchers.IO) { AttachmentReader.read(context, uri) } }
+                    .onSuccess(::add)
+                    .onFailure { onProblem(it.message ?: "Can't attach this file.") }
+            }
+        }
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> attach(uris) }
+
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+            .border(1.dp, Ink.Line, RoundedCornerShape(26.dp)).clip(RoundedCornerShape(26.dp)).background(Ink.Surface),
+    ) {
+        if (attachments.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                attachments.forEachIndexed { index, file -> AttachmentChip(file.label) { attachments.removeAt(index) } }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.Bottom) {
+            Box {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = "Attach") { menu = true },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.Add, "Attach", tint = Ink.Muted, modifier = Modifier.size(22.dp)) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Ink.Raised) {
+                    DropdownMenuItem(text = { Text("Photos and files") }, onClick = { menu = false; picker.launch("*/*") })
+                    DropdownMenuItem(text = { Text("Paste from clipboard") }, onClick = {
+                        menu = false
+                        val pasted = AttachmentReader.clipboard(context)
+                        if (pasted.uris.isEmpty() && pasted.text.isEmpty()) onProblem("The clipboard is empty.")
+                        if (pasted.text.isNotEmpty()) draft.edit { replace(selection.min, selection.max, pasted.text) }
+                        attach(pasted.uris)
+                    })
+                }
+            }
+            Box(Modifier.weight(1f).heightIn(min = 40.dp, max = 160.dp).padding(start = 6.dp, top = 8.dp, bottom = 8.dp), contentAlignment = Alignment.CenterStart) {
+                if (draft.text.isEmpty()) Text(placeholder, color = Ink.Faint, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicTextField(
+                    state = draft,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = Ink.Text),
+                    cursorBrush = SolidColor(Ink.Text),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    // Images and files pasted or inserted by the keyboard become attachments; text falls through to the field.
+                    // They are read here, synchronously: the keyboard's permission for its URI ends with this callback.
+                    modifier = Modifier.fillMaxWidth().contentReceiver { content ->
+                        content.consume { item ->
+                            val uri = item.uri ?: return@consume false
+                            runCatching { AttachmentReader.read(context, uri) }
+                                .onSuccess(::add)
+                                .onFailure { onProblem(it.message ?: "Can't attach this file.") }
+                            true
+                        }
+                    },
+                )
+            }
+            val canSend = draft.text.isNotBlank() || attachments.isNotEmpty()
+            val stop = running && !canSend
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(if (canSend || stop) Ink.Text else Ink.Raised)
+                    .clickable(enabled = canSend || stop, onClickLabel = if (stop) "Stop" else "Send") {
+                        if (stop) onStop() else {
+                            onSend(draft.text.toString(), attachments.toList())
+                            draft.clearText()
+                            attachments.clear()
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
+                    if (stop) "Stop" else "Send",
+                    tint = if (canSend || stop) Ink.Bg else Ink.Faint,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
     }
 }
