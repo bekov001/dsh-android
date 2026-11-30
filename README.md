@@ -18,6 +18,7 @@ The screenshots show the built-in demo data.
 - **Your own chat list.** Tap `+`, pick a folder, pick one of its sessions, give it a name and a colour. Only the sessions you pinned show up.
 - **Native chat.** Kotlin and Jetpack Compose, no WebView. Markdown, code blocks, collapsed reasoning, tool calls as compact rows, history paging.
 - **Live.** Replies stream in as the model writes them. Stop a running turn from the composer.
+- **Attachments.** Add photos and files from the `+` button, or paste them: from the clipboard, or straight from the keyboard. Images go to the model as images, other files are uploaded to the host.
 - **Pair once.** Paste or scan the pairing link from DSH Remote access. The device credential is encrypted with an Android Keystore key.
 - **Demo mode.** "Try the demo" on the first screen runs the whole UI on made-up data, no DSH needed.
 
@@ -26,7 +27,7 @@ The screenshots show the built-in demo data.
 Download the APK from [Releases](../../releases) and install it, or with a phone on USB:
 
 ```bash
-adb install -r DSH-0.1.2.apk
+adb install -r DSH-0.2.0.apk
 ```
 
 Release APKs are signed with a debug key. Android 10 or newer.
@@ -68,7 +69,7 @@ The app speaks the same wire protocol as the DSH web client:
 | Streams | one WebSocket at `<base>/remote/api/remote.mux`, many logical streams |
 | Auth | header `x-dsh-remote-device: <device id>` on every request |
 
-Endpoints used: `session/list`, `session/follow`, `session/page`, `session/prompt`, `session/cancel`.
+Endpoints used: `session/list`, `session/follow`, `session/page`, `session/prompt`, `session/cancel`, `fileUploads/upload`.
 
 Code map:
 
@@ -83,12 +84,12 @@ The app does not open the `$events` stream. A client that holds it has to answer
 
 Verified against a live DSH 0.2.0-rc.2: loopback login, session list, history, paging, and the full UI flow on an emulator.
 
-Not yet verified on a real device: pairing through the tunnel, sending a prompt, live streaming frames. They are implemented from the protocol as read from the DSH client code. Reports welcome.
+Not yet verified on a real device: pairing through the tunnel, sending a prompt, uploading attachments, live streaming frames. They are implemented from the protocol as read from the DSH client code. Reports welcome.
 
 Not there yet:
 
 - approval and question cards
-- image and file attachments (shown as placeholders)
+- image previews in the transcript (attachments show as named chips)
 - voice input
 - creating, renaming and archiving sessions on the host
 - notifications for finished turns
