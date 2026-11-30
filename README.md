@@ -74,7 +74,7 @@ The app speaks the same wire protocol as the DSH remote web client:
 | Streams | one WebSocket at `<base>/remote/api/remote.mux`, many logical streams |
 | Auth | header `x-dsh-remote-device: <device id>` on every request |
 
-Endpoints used: `session/list`, `session/follow`, `session/page`, `session/prompt`, `session/cancel`.
+Endpoints used: `session/list`, `session/follow`, `session/page`, `session/prompt`, `session/cancel`, `fileUploads/upload`.
 
 Code map:
 
