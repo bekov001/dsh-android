@@ -10,7 +10,6 @@ English | [简体中文](README.zh-CN.md)
 
 A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH). It pairs with the DSH running on your computer and turns the sessions you pick into a list of named chats — like a messenger full of your own AI agents.
 
-*Unofficial community project. Not affiliated with or endorsed by DeepSeek AI.*
 
 <p align="center"><img src="docs/hero.png" alt="DSH for Android: pinned agents, a question card and a chat with markdown and code"></p>
 
