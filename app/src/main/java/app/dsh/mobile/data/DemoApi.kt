@@ -4,6 +4,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 /**
@@ -69,6 +71,20 @@ class DemoApi : DshApi {
 
     override suspend fun cancel(sessionId: String) = chat(sessionId).update { it.copy(running = false) }
 
+    override val events: Flow<HostEvent> = emptyFlow()
+
+    private val asked = MutableStateFlow(mapOf("demo-trip" to listOf(TRIP_QUESTION)))
+
+    override fun questions(sessionId: String): Flow<List<PendingQuestion>> = asked.map { it[sessionId].orEmpty() }
+
+    override suspend fun answer(sessionId: String, callId: String, answers: List<QuestionAnswer>) {
+        asked.update { all -> all + (sessionId to all[sessionId].orEmpty().filterNot { it.callId == callId }) }
+        val picked = answers.joinToString { (it.selected + listOfNotNull(it.custom)).joinToString() }
+        chat(sessionId).update { shot ->
+            shot.copy(items = shot.items + ChatItem.User("answer-$callId", picked) + ChatItem.Assistant("reply-$callId", "Great, **$picked** it is. I'll hold the tickets until you confirm."))
+        }
+    }
+
     companion object {
         /** What the home list starts with in the demo. */
         fun pinned(now: Long = System.currentTimeMillis()) = listOf(
@@ -77,6 +93,21 @@ class DemoApi : DshApi {
             Agent("demo-content", "Content Strategy", 3, "website", "Outline is ready, intro has two options.", now - 93_600_000),
             Agent("demo-finance", "Finance", 1, "assistant", "Subscriptions are up 18% on last month.", now - 18_000_000, unread = true),
             Agent("demo-trip", "Trip Planner", 4, "assistant", "Day 2 is the long one: Sintra by train.", now - 108_000_000),
+        )
+
+        private val TRIP_QUESTION = PendingQuestion(
+            callId = "demo-trip-q",
+            questions = listOf(
+                Question(
+                    id = "stay",
+                    question = "Which area do you want to stay in?",
+                    options = listOf(
+                        QuestionOption("Alfama", "Old town, steep streets, closest to the views"),
+                        QuestionOption("Chiado", "Central, flat, easy for day trips"),
+                        QuestionOption("Príncipe Real", "Quiet and green, a short walk to the bars"),
+                    ),
+                ),
+            ),
         )
 
         private const val REPLY =

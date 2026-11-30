@@ -10,6 +10,8 @@ import app.dsh.mobile.data.ChatItem
 import app.dsh.mobile.data.ChatSnapshot
 import app.dsh.mobile.data.DemoApi
 import app.dsh.mobile.data.Link
+import app.dsh.mobile.data.PendingQuestion
+import app.dsh.mobile.data.QuestionAnswer
 import app.dsh.mobile.data.DshApi
 import app.dsh.mobile.data.Folder
 import app.dsh.mobile.data.SessionInfo
@@ -38,7 +40,9 @@ data class UiState(
     val error: String? = null,
     val folders: List<Folder>? = null,
     val chat: ChatSnapshot? = null,
+    val questions: List<PendingQuestion> = emptyList(),
     val demo: Boolean = false,
+    val notifications: Boolean = false,
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -48,8 +52,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The host in use: the paired DSH, or the in-memory demo with its own pinned list. */
     private val host = MutableStateFlow(real)
     private val api: DshApi get() = host.value
-    private val realStore = AgentStore(app)
-    private val demoStore = AgentStore(app, "demo-agents")
+    private val dsh = app as DshApp
+    private val realStore = dsh.agents
+    private val demoStore = dsh.demoAgents
     private val store: AgentStore get() = if (host.value === real) realStore else demoStore
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -88,12 +93,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { real.connect(url) }
                 .onSuccess {
                     host.value = real
+                    dsh.syncWatch()
                     ui.update { it.copy(connecting = false, screen = Screen.Home, demo = false) }
                     loadFolders()
                 }
                 .onFailure { e -> ui.update { it.copy(connecting = false, error = e.readable()) } }
         }
     }
+
+    /** Turn background notifications on or off; the activity asks for the permission first when needed. */
+    fun setNotifications(on: Boolean) {
+        dsh.notificationsWanted = on
+        dsh.syncWatch()
+        refreshNotifications()
+    }
+
+    fun refreshNotifications() = ui.update { it.copy(notifications = dsh.notificationsWanted && Notifier.allowed(dsh)) }
 
     /** Explore the app against the built-in made-up host. */
     fun tryDemo() {
@@ -110,6 +125,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         following?.cancel()
         listing?.cancel()
         if (host.value === real) real.disconnect() else host.value = real
+        dsh.syncWatch()
         ui.value = UiState(screen = if (real.paired) Screen.Home else Screen.Connect)
         if (real.paired) loadFolders()
     }
@@ -124,6 +140,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (e is UnpairedException) {
             following?.cancel()
             real.disconnect()
+            dsh.syncWatch()
             ui.value = UiState(error = e.readable())
         } else ui.update { it.copy(error = e.readable()) }
     }
@@ -166,9 +183,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun open(sessionId: String) {
         following?.cancel()
-        ui.update { it.copy(screen = Screen.Chat(sessionId), chat = null, error = null) }
+        ui.update { it.copy(screen = Screen.Chat(sessionId), chat = null, questions = emptyList(), error = null) }
         store.update(sessionId) { it.copy(unread = false) }
+        dsh.openChat = sessionId
+        Notifier.clear(dsh, sessionId)
         following = viewModelScope.launch {
+            launch { api.questions(sessionId).collect { asked -> ui.update { it.copy(questions = asked) } } }
+            // Keeps the shared control stream open while a chat is on screen, so new questions show up.
+            launch { api.events.collect { } }
             api.follow(sessionId)
                 .catch { e -> fail(e) }
                 .collect { snapshot ->
@@ -185,9 +207,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Open a pinned chat from a notification; a chat no longer pinned leaves the home list showing. */
+    fun openFromNotification(sessionId: String) {
+        if (host.value !== real || realStore.agents.value.none { it.sessionId == sessionId }) return
+        open(sessionId)
+    }
+
     fun back() {
         following?.cancel()
-        ui.update { it.copy(screen = Screen.Home, chat = null, error = null) }
+        dsh.openChat = null
+        ui.update { it.copy(screen = Screen.Home, chat = null, questions = emptyList(), error = null) }
     }
 
     fun send(text: String, attachments: List<Attachment> = emptyList()) {
@@ -201,6 +230,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Surface a problem the chat screen ran into, such as a file that is too large. */
     fun report(message: String) = ui.update { it.copy(error = message) }
+
+    fun answer(callId: String, answers: List<QuestionAnswer>) {
+        val chat = ui.value.screen as? Screen.Chat ?: return
+        viewModelScope.launch { runCatching { api.answer(chat.sessionId, callId, answers) }.onFailure(::fail) }
+    }
 
     fun stop() {
         val chat = ui.value.screen as? Screen.Chat ?: return

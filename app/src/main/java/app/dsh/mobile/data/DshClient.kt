@@ -14,6 +14,15 @@ import app.dsh.mobile.data.wire.WireJson
 import app.dsh.mobile.data.wire.execute
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,6 +80,46 @@ class DshClient(
     private val mux = Mux(this.http, ::credential) { open -> state.value = if (open) Link.Online else Link.Offline }
 
     private val transcripts = ConcurrentHashMap<String, Transcript>()
+    private val watch = HostWatch()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> })
+
+    /**
+     * The `session/control` stream, opened while anything collects it. It is
+     * read-only: unlike the `$events` stream it never makes the host wait on
+     * this phone, so a dropped connection cannot stall an approval.
+     */
+    override val events: Flow<HostEvent> = flow {
+        var attempt = 0
+        while (true) {
+            try {
+                if (held == null) throw UnpairedException()
+                mux.open("session/control", JsonObject(emptyMap())).collect { frame ->
+                    attempt = 0
+                    when (frame["type"].str()) {
+                        "baseline" -> frame["value"].obj()?.let(watch::baseline)
+                        "projection" -> watch.projection(frame).forEach { emit(it) }
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
+            delay(if (held == null) 30_000 else BACKOFF_MS[attempt.coerceAtMost(BACKOFF_MS.lastIndex)])
+            attempt++
+        }
+    }.shareIn(scope, SharingStarted.WhileSubscribed(5_000))
+
+    override fun questions(sessionId: String): Flow<List<PendingQuestion>> =
+        watch.questions.map { it[sessionId].orEmpty() }.distinctUntilChanged()
+
+    override suspend fun answer(sessionId: String, callId: String, answers: List<QuestionAnswer>) {
+        val request = buildJsonObject {
+            put("agentId", sessionId)
+            put("callId", callId)
+            put("answer", buildJsonObject { put("answers", WireJson.encodeToJsonElement(ListSerializer(QuestionAnswer.serializer()), answers)) })
+        }
+        online { rpc.call("userQuestions/answer", request) }
+        watch.answered(sessionId, callId)
+    }
     private val nudges = ConcurrentHashMap<String, MutableSharedFlow<Unit>>()
 
     private fun nudge(sessionId: String) =
@@ -157,7 +206,10 @@ class DshClient(
                     mux.open("session/follow", request).collect { frame ->
                         attempt = 0
                         when (frame["type"].str()) {
-                            "snapshot" -> transcript.snapshot(frame)
+                            "snapshot" -> {
+                                transcript.snapshot(frame)
+                                watch.snapshot(sessionId, frame["projections"].obj()?.get("values").obj())
+                            }
                             "event" -> frame["event"].obj()?.let(transcript::event)
                             "assistant-stream" -> frame["frame"].obj()?.let(transcript::stream)
                         }

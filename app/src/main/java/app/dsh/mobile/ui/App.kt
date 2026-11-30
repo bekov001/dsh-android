@@ -1,6 +1,13 @@
 package app.dsh.mobile.ui
 
+import android.Manifest
+import android.content.Context
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import app.dsh.mobile.Notifier
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,6 +43,18 @@ fun App(model: AppViewModel = viewModel()) {
     var picking by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Agent?>(null) }
     val focus = LocalFocusManager.current
+    val context = LocalContext.current
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        model.setNotifications(granted)
+    }
+    // Ask once, the first time the paired home list shows; the menu can ask again later.
+    val prefs = remember { context.getSharedPreferences("dsh", Context.MODE_PRIVATE) }
+    LaunchedEffect(state.screen, state.demo) {
+        if (state.screen == Screen.Home && !state.demo && Build.VERSION.SDK_INT >= 33 && !Notifier.allowed(context) && !prefs.getBoolean("asked-notify", false)) {
+            prefs.edit().putBoolean("asked-notify", true).apply()
+            askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val keyboard = LocalSoftwareKeyboardController.current
 
     val theme by model.themeMode.collectAsStateWithLifecycle()
@@ -46,6 +65,11 @@ fun App(model: AppViewModel = viewModel()) {
                 agents = agents,
                 link = link,
                 demo = state.demo,
+                notifications = state.notifications,
+                onNotifications = { on ->
+                    if (on && Build.VERSION.SDK_INT >= 33 && !Notifier.allowed(context)) askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else model.setNotifications(on)
+                },
                 theme = theme,
                 onTheme = model::setTheme,
                 onOpen = { model.open(it.sessionId) },
@@ -58,7 +82,7 @@ fun App(model: AppViewModel = viewModel()) {
                 BackHandler(onBack = model::back)
                 val agent = agents.firstOrNull { it.sessionId == screen.sessionId }
                 if (agent == null) LaunchedEffect(Unit) { model.back() }
-                else ChatScreen(agent, state.chat, state.error, model::back, model::send, model::stop, model::loadEarlier, model::report)
+                else ChatScreen(agent, state.chat, state.error, model::back, model::send, model::stop, model::loadEarlier, model::report, state.questions, model::answer)
             }
         }
         if (picking) {

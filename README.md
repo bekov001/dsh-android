@@ -41,6 +41,8 @@ A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/de
 - **Your own chat list.** Tap `+`, pick a folder, pick one of its sessions, give it a name and a colour. Only the sessions you pinned show up — e.g. *Executive Assistant*, *Researcher*, *Finance* instead of a deep tree of session titles.
 - **Native chat.** Pure Kotlin and Jetpack Compose, zero WebView. Markdown, code blocks, collapsed reasoning, tool calls as compact rows, and history paging.
 - **Live streaming.** Replies stream in as the model writes them, with a stop button right in the composer.
+- **Question cards.** When an agent asks you something, the options show as a card above the composer, like a quiz: tap one, pick several, or type your own answer.
+- **Notifications.** A chat you pinned notifies you when it finishes a reply or asks a question, also while the app is closed. Tap to open that chat. Turn it off from the status menu at the bottom of the list.
 - **Attachments.** `+` adds files or gallery photos, and pasting an image or a file into the message field attaches it too. Images reach the model as images; other files are uploaded to the host.
 - **Pair once.** Paste or scan the pairing link from DSH Remote access. The device credential is encrypted at rest with an Android Keystore key.
 - **Demo mode.** "Try the demo" on the first screen runs the full UI on built-in sample data so you can inspect it before pairing.
@@ -83,7 +85,9 @@ Code map:
 - `data/DshClient.kt` — host API consumed by the UI
 - `ui/` — Jetpack Compose screens
 
-The app intentionally does not open the `$events` stream yet. A client that holds it must answer every tool approval request; holding it without approval UI would stall approvals for all other clients.
+Replies and questions come from the read-only `session/control` stream: the `turnOutline` projection gets its reply when a turn ends, and the `userQuestions` projection lists the question calls an agent waits on. Answers go to `userQuestions/answer`. In the background a foreground service of type `remoteMessaging` keeps that stream open and shows one silent notification.
+
+The app does not open the `$events` stream. The host asks every client holding it to answer tool approvals in turn, and a phone that drops its connection mid-request would fail the approval. So approvals are answered on the computer; the chat shows that one is waiting and how it was decided.
 
 ## Build
 
@@ -106,11 +110,12 @@ Verified against a live DSH host (`0.2.0-rc.2`): pairing, session list, history 
 
 Planned next:
 
-- [ ] Tool approval & question cards
+- [x] Question cards
+- [ ] Answering tool approvals on the phone
 - [x] Image and file attachments
 - [ ] Image previews in the transcript
 - [ ] Stock `dsh web` / `@deepseek-ai/dsh-client-remote-connection` and `@linxin666/dsh-remote-bridge` protocol support
-- [ ] Notifications when a turn finishes
+- [x] Notifications for finished replies and questions
 - [ ] Voice input
 - [ ] Creating, renaming and archiving sessions on the host
 

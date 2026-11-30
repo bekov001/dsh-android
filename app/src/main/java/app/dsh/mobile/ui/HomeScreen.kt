@@ -53,6 +53,8 @@ fun HomeScreen(
     demo: Boolean,
     theme: ThemeMode,
     onTheme: (ThemeMode) -> Unit,
+    notifications: Boolean,
+    onNotifications: (Boolean) -> Unit,
     onOpen: (Agent) -> Unit,
     onAdd: () -> Unit,
     onRename: (Agent) -> Unit,
@@ -105,7 +107,7 @@ fun HomeScreen(
                 }
             }
         }
-        StatusRow(link, demo, theme, onTheme, onDisconnect)
+        StatusRow(link, demo, theme, onTheme, notifications, onNotifications, onDisconnect)
     }
 }
 
@@ -148,7 +150,15 @@ private fun AgentRow(agent: Agent, onOpen: () -> Unit, onRename: () -> Unit, onR
 }
 
 @Composable
-private fun StatusRow(link: Link, demo: Boolean, theme: ThemeMode, onTheme: (ThemeMode) -> Unit, onDisconnect: () -> Unit) {
+private fun StatusRow(
+    link: Link,
+    demo: Boolean,
+    theme: ThemeMode,
+    onTheme: (ThemeMode) -> Unit,
+    notifications: Boolean,
+    onNotifications: (Boolean) -> Unit,
+    onDisconnect: () -> Unit,
+) {
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(
@@ -173,6 +183,10 @@ private fun StatusRow(link: Link, demo: Boolean, theme: ThemeMode, onTheme: (The
                 )
             }
             HorizontalDivider(color = Ink.Line)
+            if (!demo) DropdownMenuItem(
+                text = { Text(if (notifications) "Turn off notifications" else "Turn on notifications") },
+                onClick = { menu = false; onNotifications(!notifications) },
+            )
             DropdownMenuItem(text = { Text(if (demo) "Exit demo" else "Disconnect", color = Ink.Danger) }, onClick = { menu = false; onDisconnect() })
         }
     }

@@ -5,6 +5,7 @@ import app.dsh.mobile.data.Link
 import app.dsh.mobile.data.wire.Credential
 import app.dsh.mobile.data.wire.CredentialVault
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -77,6 +78,12 @@ class LiveHostTest {
             println("deep paging pages=$pages items=${shot.items.size} hasEarlier=${shot.hasEarlier}")
             assertTrue(!shot.hasEarlier || pages == 200)
         }
+
+        // The control stream opens read-only and fills the question state of live sessions.
+        val events = launch { client.events.collect { } }
+        val live = withTimeout(20_000) { client.questions(sessions.maxBy { it.updatedAt }.id).first() }
+        println("control stream up; newest session has ${live.size} pending question calls")
+        events.cancel()
 
         // A second client holding only the stored credential must work without the link.
         assertTrue(DshClient(vault).folders().isNotEmpty())
