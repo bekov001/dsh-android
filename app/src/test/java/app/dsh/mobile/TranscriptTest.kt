@@ -1,0 +1,150 @@
+package app.dsh.mobile
+
+import app.dsh.mobile.data.ChatItem
+import app.dsh.mobile.data.ToolState
+import app.dsh.mobile.data.Transcript
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TranscriptTest {
+    private fun json(text: String) = Json.parseToJsonElement(text) as JsonObject
+
+    private fun user(seq: Int, text: String, kind: String = "user", rpcId: String = "r$seq") = json(
+        """{"type":"user/message","seq":$seq,"data":{"id":"u$seq","role":"user","content":[{"type":"text","text":"$text"}],"source":{"kind":"$kind","rpcId":"$rpcId"}},"surfaceOp":"append"}""",
+    )
+
+    private fun assistant(seq: Int, vararg blocks: String) = json(
+        """{"type":"assistant/message","seq":$seq,"data":{"turn":1,"step":1,"message":{"id":"a$seq","role":"assistant","content":[${blocks.joinToString(",")}]}}}""",
+    )
+
+    private fun snapshot(cursor: Int, vararg events: JsonObject, extra: String = "") = json(
+        """{"type":"snapshot","cursor":$cursor,"hasMore":true,"records":[${events.joinToString(",") { """{"type":"event","event":$it}""" }}]$extra}""",
+    )
+
+    @Test
+    fun `renders human prompts and drops injected context messages`() {
+        val transcript = Transcript()
+        transcript.snapshot(
+            snapshot(
+                4,
+                json("""{"type":"request/header","seq":1,"data":{"tools":[]}}"""),
+                user(2, "context", kind = "runtime-context"),
+                user(3, "hello"),
+                assistant(4, """{"type":"reasoning","text":"think"}""", """{"type":"text","text":"hi there"}"""),
+            ),
+        )
+        val shot = transcript.render()
+        assertEquals(listOf("hello", "think", "hi there"), shot.items.map {
+            when (it) {
+                is ChatItem.User -> it.text
+                is ChatItem.Thinking -> it.text
+                is ChatItem.Assistant -> it.text
+                else -> "?"
+            }
+        })
+        assertTrue(shot.hasEarlier)
+        assertFalse(shot.running)
+        assertEquals(1L, transcript.firstSeq)
+        assertEquals(4L, transcript.cursor)
+    }
+
+    @Test
+    fun `a tool call settles with its result and is not doubled by the tool-call event`() {
+        val transcript = Transcript()
+        transcript.event(assistant(5, """{"type":"tool-call","id":"c1","name":"bash","arguments":"{\"command\":\"ls -la\\nsecond\"}"}"""))
+        transcript.event(json("""{"type":"tool/call","seq":6,"data":{"callId":"c1","name":"bash","arguments":"{}"}}"""))
+        var tool = transcript.render().items.single() as ChatItem.Tool
+        assertEquals(ToolState.Running, tool.state)
+        assertEquals("ls -la", tool.detail)
+        transcript.event(json("""{"type":"tool/result","seq":7,"data":{"message":{"toolCallId":"c1","isError":true,"content":[]}}}"""))
+        tool = transcript.render().items.single() as ChatItem.Tool
+        assertEquals(ToolState.Failed, tool.state)
+    }
+
+    @Test
+    fun `streams a live attempt and swaps it for the committed message`() {
+        val transcript = Transcript()
+        transcript.event(json("""{"type":"turn/start","seq":10,"data":{"turn":2}}"""))
+        transcript.stream(json("""{"type":"start","attemptId":"at","revision":1}"""))
+        transcript.stream(json("""{"type":"chunk","attemptId":"at","chunk":{"type":"block-start","index":0,"blockType":"text"}}"""))
+        transcript.stream(json("""{"type":"chunk","attemptId":"at","chunk":{"type":"text-delta","index":0,"text":"Hel"}}"""))
+        transcript.stream(json("""{"type":"chunk","attemptId":"at","chunk":{"type":"text-delta","index":0,"text":"lo"}}"""))
+        var shot = transcript.render()
+        assertEquals("Hello", (shot.items.single() as ChatItem.Assistant).text)
+        assertTrue((shot.items.single() as ChatItem.Assistant).streaming)
+        assertTrue(shot.running)
+
+        // The end frame can arrive before the durable event: the buffer stays until seq 11 lands.
+        transcript.stream(json("""{"type":"end","attemptId":"at","outcome":{"kind":"committed","eventType":"assistant/message","seq":11}}"""))
+        assertEquals(1, transcript.render().items.size)
+        transcript.event(assistant(11, """{"type":"text","text":"Hello"}"""))
+        transcript.event(json("""{"type":"turn/end","seq":12,"data":{"turn":2,"reason":{"kind":"completed"}}}"""))
+        shot = transcript.render()
+        assertEquals("Hello", (shot.items.single() as ChatItem.Assistant).text)
+        assertFalse((shot.items.single() as ChatItem.Assistant).streaming)
+        assertFalse(shot.running)
+    }
+
+    @Test
+    fun `an abandoned attempt leaves nothing behind`() {
+        val transcript = Transcript()
+        transcript.stream(json("""{"type":"start","attemptId":"at"}"""))
+        transcript.stream(json("""{"type":"chunk","chunk":{"type":"text-delta","index":0,"text":"partial"}}"""))
+        transcript.stream(json("""{"type":"end","outcome":{"kind":"abandoned"}}"""))
+        assertTrue(transcript.render().items.isEmpty())
+    }
+
+    @Test
+    fun `a snapshot taken mid-turn restores the attempt from its compact stream`() {
+        val transcript = Transcript()
+        transcript.snapshot(
+            snapshot(
+                3, user(3, "go"),
+                extra = ""","assistantStream":{"revision":7,"activeAttempt":{"attemptId":"at","stream":[
+                    {"type":"reasoning-chunks","index":0,"texts":["a","b"]},
+                    {"type":"text-chunks","index":1,"texts":["one ","two"]},
+                    {"type":"tool-call-chunks","index":2,"id":"c9","name":"read","args":["{\"path\":","\"x.txt\"}"]}]}}""",
+            ),
+        )
+        val items = transcript.render().items
+        assertEquals("ab", (items[1] as ChatItem.Thinking).text)
+        assertEquals("one two", (items[2] as ChatItem.Assistant).text)
+        assertEquals("x.txt", (items[3] as ChatItem.Tool).detail)
+        assertTrue(transcript.render().running)
+    }
+
+    @Test
+    fun `an optimistic prompt is replaced by its echo, matched on the request id`() {
+        val transcript = Transcript()
+        transcript.optimistic("req-1", "hello")
+        assertEquals("sent:req-1", transcript.render().items.single().id)
+        assertTrue(transcript.render().running)
+        transcript.event(user(20, "hello", rpcId = "req-1"))
+        assertEquals("user:20", transcript.render().items.single().id)
+    }
+
+    @Test
+    fun `a replace surface op removes the range it supersedes`() {
+        val transcript = Transcript()
+        transcript.event(user(30, "old one"))
+        transcript.event(user(31, "old two"))
+        transcript.event(json("""{"type":"user/message","seq":32,"data":{"id":"u","content":[{"type":"text","text":"summary"}],"source":{"kind":"user"}},"surfaceOp":{"op":"replace","startSeq":30,"endSeq":31}}"""))
+        assertEquals(listOf("summary"), transcript.render().items.map { (it as ChatItem.User).text })
+    }
+
+    @Test
+    fun `older pages prepend and a failed turn shows its error`() {
+        val transcript = Transcript()
+        transcript.snapshot(snapshot(9, user(8, "second"), json("""{"type":"turn/end","seq":9,"data":{"reason":{"kind":"error","error":{"message":"model down"}}}}""")))
+        transcript.older(listOf(json("""{"type":"event","event":${user(2, "first")}}""")), hasMore = false)
+        val shot = transcript.render()
+        assertEquals(listOf("user:2", "user:8", "end:9"), shot.items.map { it.id })
+        assertEquals("model down", (shot.items.last() as ChatItem.Notice).text)
+        assertFalse(shot.hasEarlier)
+        assertEquals(2L, transcript.firstSeq)
+    }
+}

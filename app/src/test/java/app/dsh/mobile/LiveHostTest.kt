@@ -1,0 +1,70 @@
+package app.dsh.mobile
+
+import app.dsh.mobile.data.DshClient
+import app.dsh.mobile.data.Link
+import app.dsh.mobile.data.wire.Credential
+import app.dsh.mobile.data.wire.CredentialVault
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * Read-only run of the real client against the DSH host on this machine:
+ * `DSH_LIVE=1 ./gradlew :app:testDebugUnitTest --tests '*LiveHostTest*'`.
+ * It never sends a prompt. Output is counts only; no session text, no secrets.
+ */
+class LiveHostTest {
+    private class MemoryVault : CredentialVault {
+        var held: Credential? = null
+        override fun load() = held
+        override fun save(credential: Credential?) { held = credential }
+    }
+
+    /** The launch link `dsh web` printed last; it changes on every restart. */
+    private fun launchLink(): String? = File(System.getProperty("user.home"), ".dsh/dsh-web.log").takeIf { it.exists() }
+        ?.useLines { lines -> lines.mapNotNull { Regex("""https?://127\.0\.0\.1:\d+\S*[?&]token=\S+""").find(it)?.value }.lastOrNull() }
+
+    @Test
+    fun `lists folders, follows a session and pages its history`() = runBlocking {
+        assumeTrue(System.getenv("DSH_LIVE") == "1")
+        val link = launchLink()
+        assumeTrue("no launch link in the DSH log", link != null)
+
+        val vault = MemoryVault()
+        val client = DshClient(vault)
+        client.connect(link!!)
+        assertNotNull(vault.held?.cookie)
+        assertEquals(Link.Online, client.link.value)
+
+        val folders = client.folders()
+        val sessions = folders.flatMap { it.sessions }
+        println("folders=${folders.size} sessions=${sessions.size} running=${sessions.count { it.running }}")
+        assertTrue(sessions.isNotEmpty())
+        assertTrue(sessions.none { !it.id.startsWith("session-") })
+
+        // Following a cold session makes the host load its agent, so only the three newest are tried.
+        val candidates = System.getenv("DSH_LIVE_SESSION")?.let(::listOf) ?: sessions.sortedByDescending { it.updatedAt }.take(3).map { it.id }
+        var paged = false
+        for (target in candidates) {
+            val shot = withTimeout(30_000) { client.follow(target).first { it.items.isNotEmpty() } }
+            println("snapshot items=${shot.items.size} kinds=${shot.items.groupingBy { it::class.simpleName }.eachCount()} running=${shot.running} hasEarlier=${shot.hasEarlier}")
+            if (!shot.hasEarlier) continue
+            client.loadEarlier(target)
+            val more = withTimeout(30_000) { client.follow(target).first { it.items.size > shot.items.size } }
+            println("after paging items=${more.items.size} hasEarlier=${more.hasEarlier}")
+            assertEquals(shot.items.map { it.id }, more.items.map { it.id }.takeLast(shot.items.size))
+            paged = true
+            break
+        }
+        println("paging exercised=$paged")
+
+        // A second client holding only the stored credential must work without the link.
+        assertTrue(DshClient(vault).folders().isNotEmpty())
+    }
+}
