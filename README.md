@@ -49,6 +49,7 @@ A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/de
 - **Question cards.** When an agent asks you something, the options show as a card above the composer, like a quiz: tap one, pick several, or type your own answer.
 - **Notifications.** A chat you pinned notifies you when it finishes a reply or asks a question, also while the app is closed. Tap to open that chat. Turn it off in Settings.
 - **Agent mode.** Turn it on for a chat from its menu. That chat stops notifying you after every reply and speaks up only when the agent pings you or asks something. Give it a job like “check the build every 10 minutes and ping me when it is green”. Needs the small host plugin in [`host/dsh-ping`](host/dsh-ping) and, for timers, DSH Schedule.
+- **Model per chat.** The chat header shows the model a chat runs on. Switch it, and its reasoning effort, from the chat's ⋮ menu; the list is every model your DSH can route to, grouped by provider.
 - **Faces and colours.** Each pinned chat gets a random face; tap the face while naming it for another. Settings has the theme and an accent colour for buttons and links.
 - **Attachments.** `+` adds files or gallery photos, and pasting an image or a file into the message field attaches it too. Images reach the model as images; other files are uploaded to the host.
 - **Pair once.** Paste or scan the pairing link from DSH Remote access. The device credential is encrypted at rest with an Android Keystore key.
@@ -120,6 +121,7 @@ Planned next:
 - [x] Question cards
 - [ ] Answering tool approvals on the phone
 - [x] Agent mode with pings (`host/dsh-ping`)
+- [x] Switching a chat's model and reasoning effort
 - [x] Settings: theme, accent colour, notifications
 - [x] Image and file attachments
 - [ ] Image previews in the transcript

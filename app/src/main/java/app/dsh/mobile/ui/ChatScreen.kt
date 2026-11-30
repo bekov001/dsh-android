@@ -17,8 +17,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.mutableStateListOf
@@ -28,6 +26,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import app.dsh.mobile.data.Attachment
 import app.dsh.mobile.data.AttachmentLabel
 import app.dsh.mobile.data.AttachmentReader
+import app.dsh.mobile.data.ModelCatalog
+import app.dsh.mobile.data.ModelSelection
+import app.dsh.mobile.data.modelLabel
 import app.dsh.mobile.data.PendingQuestion
 import app.dsh.mobile.data.QuestionAnswer
 import kotlinx.coroutines.Dispatchers
@@ -100,48 +101,49 @@ fun ChatScreen(
     questions: List<PendingQuestion> = emptyList(),
     onAnswer: (String, List<QuestionAnswer>) -> Unit = { _, _ -> },
     onAgentMode: (Boolean) -> Unit = {},
+    models: ModelCatalog? = null,
+    onModels: () -> Unit = {},
+    onSelectModel: (ModelSelection) -> Unit = {},
 ) {
+    val model = chat?.model
+    val modelText = model?.let { modelLabel(it, models) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Ink.Bg).systemBarsPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Back and ⋮ sit the same distance from their edges.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Back", onClick = onBack), contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Ink.Text)
             }
-            Avatar(agent.color, Faces.of(agent.face, agent.sessionId), size = 32.dp)
+            Avatar(agent.color, Faces.of(agent.face, agent.sessionId), size = 36.dp)
             Spacer(Modifier.width(10.dp))
-            Text(agent.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (agent.agentMode) {
-                Spacer(Modifier.width(8.dp))
-                AgentBadge()
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(agent.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (agent.agentMode) {
+                        Spacer(Modifier.width(8.dp))
+                        AgentBadge()
+                    }
+                }
+                if (modelText != null) {
+                    Text(modelText, color = Ink.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
             var menu by remember { mutableStateOf(false) }
-            Box {
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Chat menu") { menu = true }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.MoreVert, "Chat menu", tint = Ink.Text)
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Ink.Raised) {
-                    DropdownMenuItem(
-                        text = {
-                            Column(Modifier.widthIn(max = 260.dp)) {
-                                Text("Agent mode")
-                                Text(
-                                    "Stay quiet after replies. Notify only when the agent pings you or asks something.",
-                                    color = Ink.Muted,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                        },
-                        trailingIcon = {
-                            Switch(
-                                checked = agent.agentMode,
-                                onCheckedChange = { menu = false; onAgentMode(it) },
-                                colors = SwitchDefaults.colors(checkedTrackColor = Ink.Action, checkedThumbColor = Ink.OnAction),
-                            )
-                        },
-                        onClick = { menu = false; onAgentMode(!agent.agentMode) },
-                    )
-                }
+            Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Chat menu") { menu = true }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.MoreVert, "Chat menu", tint = Ink.Text)
+                ChatMenu(
+                    expanded = menu,
+                    onDismiss = { menu = false },
+                    modelLabel = modelText,
+                    onModel = { onModels(); picking = true },
+                    agentMode = agent.agentMode,
+                    onAgentMode = onAgentMode,
+                )
             }
+        }
+        if (picking) {
+            ModelSheet(catalog = models, current = model, onPick = onSelectModel, onDismiss = { picking = false })
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
