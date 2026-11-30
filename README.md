@@ -41,6 +41,7 @@ A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/de
 - **Your own chat list.** Tap `+`, pick a folder, pick one of its sessions, give it a name and a colour. Only the sessions you pinned show up — e.g. *Executive Assistant*, *Researcher*, *Finance* instead of a deep tree of session titles.
 - **Native chat.** Pure Kotlin and Jetpack Compose, zero WebView. Markdown, code blocks, collapsed reasoning, tool calls as compact rows, and history paging.
 - **Live streaming.** Replies stream in as the model writes them, with a stop button right in the composer.
+- **Attachments.** `+` adds files or gallery photos, and pasting an image or a file into the message field attaches it too. Images reach the model as images; other files are uploaded to the host.
 - **Pair once.** Paste or scan the pairing link from DSH Remote access. The device credential is encrypted at rest with an Android Keystore key.
 - **Demo mode.** "Try the demo" on the first screen runs the full UI on built-in sample data so you can inspect it before pairing.
 
@@ -73,7 +74,7 @@ The app speaks the same wire protocol as the DSH remote web client:
 | Streams | one WebSocket at `<base>/remote/api/remote.mux`, many logical streams |
 | Auth | header `x-dsh-remote-device: <device id>` on every request |
 
-Endpoints used: `session/list`, `session/follow`, `session/page`, `session/prompt`, `session/cancel`.
+Endpoints used: `session/list`, `session/follow`, `session/page`, `session/prompt`, `session/cancel`, `fileUploads/upload`.
 
 Code map:
 
@@ -106,7 +107,8 @@ Verified against a live DSH host (`0.2.0-rc.2`): pairing, session list, history 
 Planned next:
 
 - [ ] Tool approval & question cards
-- [ ] Image and file attachments (in progress)
+- [x] Image and file attachments
+- [ ] Image previews in the transcript
 - [ ] Stock `dsh web` / `@deepseek-ai/dsh-client-remote-connection` and `@linxin666/dsh-remote-bridge` protocol support
 - [ ] Notifications when a turn finishes
 - [ ] Voice input

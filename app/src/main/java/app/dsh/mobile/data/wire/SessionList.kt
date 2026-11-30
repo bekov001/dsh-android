@@ -28,3 +28,7 @@ class SessionRow(
 
 @Serializable
 class SessionPageValue(val records: List<kotlinx.serialization.json.JsonObject> = emptyList(), val hasMore: Boolean = false)
+
+/** The answer of `fileUploads/upload`: an opaque receipt valid for one prompt in the same session. */
+@Serializable
+class UploadValue(val receiptId: String)

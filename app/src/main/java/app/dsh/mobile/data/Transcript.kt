@@ -37,7 +37,7 @@ class Transcript {
     private var more = false
     private var live: Live? = null
     private var commitSeq: Long? = null
-    private val pending = LinkedHashMap<String, String>()
+    private val pending = LinkedHashMap<String, ChatItem.User>()
 
     private class Live(val attemptId: String) {
         val blocks = TreeMap<Int, LiveBlock>()
@@ -121,8 +121,8 @@ class Transcript {
     }
 
     @Synchronized
-    fun optimistic(requestId: String, text: String) {
-        pending[requestId] = text
+    fun optimistic(requestId: String, text: String, attachments: List<AttachmentLabel> = emptyList()) {
+        pending[requestId] = ChatItem.User("sent:$requestId", text, attachments)
     }
 
     @Synchronized
@@ -205,7 +205,7 @@ class Transcript {
                     val source = data["source"].obj()
                     if (source?.get("kind").str() != "user") continue
                     source?.get("rpcId").str()?.let { unsent.remove(it); pending.remove(it) }
-                    items += ChatItem.User("user:$seq", contentText(data["content"]))
+                    items += ChatItem.User("user:$seq", contentText(data["content"]), contentAttachments(data["content"]))
                 }
                 "assistant/message" -> {
                     val message = data["message"].obj() ?: continue
@@ -246,7 +246,7 @@ class Transcript {
                 }
             }
         }
-        for ((requestId, text) in unsent) items += ChatItem.User("sent:$requestId", text)
+        items += unsent.values
         return ChatSnapshot(items, running = turnOpen || live != null || unsent.isNotEmpty(), hasEarlier = more)
     }
 
@@ -258,15 +258,20 @@ class Transcript {
 
         fun JsonElement?.joined(): String = arr().orEmpty().joinToString("") { it.str().orEmpty() }
 
-        fun contentText(content: JsonElement?): String = content.arr().orEmpty().mapNotNull { part ->
+        fun contentText(content: JsonElement?): String = content.arr().orEmpty()
+            .mapNotNull { part -> part.obj()?.takeIf { it["type"].str() == "text" }?.get("text").str() }
+            .joinToString("\n").trim()
+
+        /** Image and file parts of a message, by the name the host stored them under. */
+        fun contentAttachments(content: JsonElement?): List<AttachmentLabel> = content.arr().orEmpty().mapNotNull { part ->
             val block = part.obj() ?: return@mapNotNull null
+            val name = block["attachment"].obj()?.get("name").str()
             when (block["type"].str()) {
-                "text" -> block["text"].str()
-                "image" -> "[image]"
-                "file" -> "[file: ${block["attachment"].obj()?.get("name").str() ?: "attachment"}]"
+                "image" -> AttachmentLabel(name ?: "Image", image = true)
+                "file" -> AttachmentLabel(name ?: "File", image = false)
                 else -> null
             }
-        }.joinToString("\n").trim()
+        }
 
         /** A short human hint from a tool's JSON arguments: its first string value. */
         fun toolDetail(arguments: String?): String {
