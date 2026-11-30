@@ -4,7 +4,7 @@
 
 [![Build](https://github.com/bekov001/dsh-android/actions/workflows/build.yml/badge.svg)](https://github.com/bekov001/dsh-android/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/bekov001/dsh-android?label=release)](https://github.com/bekov001/dsh-android/releases/latest)
-[![APK Size](https://img.shields.io/badge/APK-2.5%20MB-2dd4bf)](https://github.com/bekov001/dsh-android/releases/latest)
+[![APK Size](https://img.shields.io/badge/APK-2.8%20MB-2dd4bf)](https://github.com/bekov001/dsh-android/releases/latest)
 [![Kotlin + Compose](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF)](https://developer.android.com/compose)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -14,14 +14,14 @@
 
 <p align="center"><img src="docs/hero.png" alt="DSH for Android 界面预览"></p>
 
-> **10 秒体验：** 直接下载 [最新 APK（仅 2.5 MB）](https://github.com/bekov001/dsh-android/releases/latest)，在首屏点击 **"Try the demo"**，无需配置 DSH 即可完整体验界面与交互。
+> **10 秒体验：** 直接下载 [最新 APK（仅 2.8 MB）](https://github.com/bekov001/dsh-android/releases/latest)，在首屏点击 **"Try the demo"**，无需配置 DSH 即可完整体验界面与交互。
 
 ## 为什么做原生客户端？
 
 | | **DSH for Android** | 移动端 Web UI / 套壳 WebView | 手机本地 Linux / proot |
 |---|---|---|---|
 | **架构** | 纯 Kotlin + Jetpack Compose（无 WebView） | 浏览器 / WebView 封装 | 内置 Ubuntu + Node + WebView |
-| **安装包体积** | **2.5 MB** | 10–40 MB（或 7+ MB 前端资源） | 500 MB – 1 GB+ |
+| **安装包体积** | **2.8 MB** | 10–40 MB（或 7+ MB 前端资源） | 500 MB – 1 GB+ |
 | **交互形态** | IM 聊天列表：只置顶你关心的 Agent 会话 | 把桌面端多栏 IDE 塞进手机屏 | 手机端独立运行环境 |
 | **输入法与滚动** | 原生 Compose 输入法适配与流畅滚动 | 容易出现输入法遮挡、视口错位 | 与 WebView 一致 |
 | **隐私与中转** | 直连你配对的主机，零遥测、零第三方服务 | 视具体封装而定 | 本地运行 |
@@ -39,7 +39,7 @@
 前往 [Releases](https://github.com/bekov001/dsh-android/releases/latest) 下载 APK 安装，或通过 USB 执行：
 
 ```bash
-adb install -r DSH-0.2.0.apk
+adb install -r DSH-0.4.0.apk
 ```
 
 支持 Android 10 及以上系统。当前预览版使用 debug 密钥签名。

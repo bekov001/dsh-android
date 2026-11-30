@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 [![Build](https://github.com/bekov001/dsh-android/actions/workflows/build.yml/badge.svg)](https://github.com/bekov001/dsh-android/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/bekov001/dsh-android?label=release)](https://github.com/bekov001/dsh-android/releases/latest)
-[![APK Size](https://img.shields.io/badge/APK-2.5%20MB-2dd4bf)](https://github.com/bekov001/dsh-android/releases/latest)
+[![APK Size](https://img.shields.io/badge/APK-2.8%20MB-2dd4bf)](https://github.com/bekov001/dsh-android/releases/latest)
 [![Kotlin + Compose](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF)](https://developer.android.com/compose)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -14,7 +14,7 @@ A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/de
 
 <p align="center"><img src="docs/hero.png" alt="DSH for Android: pinned agents, a question card and a chat with markdown and code"></p>
 
-> **Try it in 10 seconds:** Download the [latest APK (2.5 MB)](https://github.com/bekov001/dsh-android/releases/latest) and tap **"Try the demo"** on the first screen — no DSH host needed to explore the UI.
+> **Try it in 10 seconds:** Download the [latest APK (2.8 MB)](https://github.com/bekov001/dsh-android/releases/latest) and tap **"Try the demo"** on the first screen — no DSH host needed to explore the UI.
 
 <details>
 <summary>More screenshots (built-in demo data)</summary>
@@ -36,7 +36,7 @@ A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/de
 | | **DSH for Android** | Mobile Web UI / WebView | On-device Linux / proot |
 |---|---|---|---|
 | **UI Architecture** | Pure Kotlin + Jetpack Compose (no WebView) | Browser / WebView wrapper | Bundled Ubuntu + Node + WebView |
-| **APK Size** | **2.5 MB** | 10–40 MB (or 7+ MB web bundle) | 500 MB – 1 GB+ |
+| **APK Size** | **2.8 MB** | 10–40 MB (or 7+ MB web bundle) | 500 MB – 1 GB+ |
 | **Mental Model** | Messenger: pin only the sessions you use as named chats | Desktop IDE layout squeezed onto a phone | Full local environment on phone |
 | **Android IME & Scrolling** | Native Compose keyboard & smooth scrolling | Frequent IME / viewport quirks | Same as WebView |
 | **Telemetry / Relay** | Direct to your paired host, zero analytics | Depends on wrapper | Local |
@@ -59,7 +59,7 @@ A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/de
 Download the APK from [Releases](https://github.com/bekov001/dsh-android/releases/latest) and install it, or via USB:
 
 ```bash
-adb install -r DSH-0.2.0.apk
+adb install -r DSH-0.4.0.apk
 ```
 
 Requires Android 10 or newer. Current preview APKs are signed with a debug key.
