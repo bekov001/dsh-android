@@ -38,6 +38,9 @@ data class Palette(
     val accent: Color,
     val danger: Color,
     val dark: Boolean,
+    /** Primary button fill and its content colour. */
+    val action: Color = text,
+    val onAction: Color = bg,
 ) {
     companion object {
         val Dark = Palette(
@@ -67,6 +70,24 @@ data class Palette(
     }
 }
 
+/**
+ * Accent choices. `Mono` keeps the original look: primary buttons in the text
+ * colour. Any other choice colours buttons, links, unread dots and selections.
+ */
+enum class Accent(val label: String, val color: Color?) {
+    Mono("Mono", null),
+    Blue("Blue", Color(0xFF2F7BF6)),
+    Violet("Violet", Color(0xFF8B5CF6)),
+    Teal("Teal", Color(0xFF14B8A6)),
+    Green("Green", Color(0xFF22A55B)),
+    Orange("Orange", Color(0xFFF97316)),
+    Pink("Pink", Color(0xFFEC4899)),
+    Red("Red", Color(0xFFE5484D)),
+}
+
+/** The palette with an accent applied. */
+fun Palette.with(accent: Accent): Palette = accent.color?.let { copy(accent = it, action = it, onAction = Color.White) } ?: this
+
 val LocalPalette = staticCompositionLocalOf { Palette.Dark }
 
 /** The current palette's colours, read where they are drawn. */
@@ -80,6 +101,8 @@ object Ink {
     val Faint: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.faint
     val Accent: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.accent
     val Danger: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.danger
+    val Action: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.action
+    val OnAction: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.onAction
 
     /** Avatar colours a pinned chat can take; saturated enough for both appearances. */
     val Avatars = listOf(
@@ -121,8 +144,8 @@ fun ThemeMode.isDark(): Boolean = when (this) {
 }
 
 @Composable
-fun DshTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit) {
-    val palette = if (mode.isDark()) Palette.Dark else Palette.Light
+fun DshTheme(mode: ThemeMode = ThemeMode.System, accent: Accent = Accent.Mono, content: @Composable () -> Unit) {
+    val palette = (if (mode.isDark()) Palette.Dark else Palette.Light).with(accent)
     val view = LocalView.current
     if (!view.isInEditMode) SideEffect {
         // Status and navigation bar icons follow the palette, not the system setting.

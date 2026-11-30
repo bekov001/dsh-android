@@ -111,10 +111,10 @@ private fun QuestionBody(question: Question, key: String, onAnswer: (QuestionAns
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(if (chosen) Ink.Text else Ink.Raised),
+                    Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(if (chosen) Ink.Action else Ink.Raised),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (chosen) Icon(Icons.Rounded.Check, null, tint = Ink.Bg, modifier = Modifier.size(16.dp))
+                    if (chosen) Icon(Icons.Rounded.Check, null, tint = Ink.OnAction, modifier = Modifier.size(16.dp))
                     else Text(letter(index), color = Ink.Muted, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
                 }
                 Spacer(Modifier.width(12.dp))
@@ -144,11 +144,11 @@ private fun QuestionBody(question: Question, key: String, onAnswer: (QuestionAns
             }
             val ready = custom.isNotBlank() || (multi && picked.isNotEmpty())
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(if (ready) Ink.Text else Ink.Raised)
+                Modifier.size(40.dp).clip(CircleShape).background(if (ready) Ink.Action else Ink.Raised)
                     .clickable(enabled = ready, onClickLabel = "Send answer") { onAnswer(QuestionAnswer(question.id, picked.toList(), custom.trim().ifEmpty { null })) },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.ArrowUpward, "Send answer", tint = if (ready) Ink.Bg else Ink.Faint, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.ArrowUpward, "Send answer", tint = if (ready) Ink.OnAction else Ink.Faint, modifier = Modifier.size(20.dp))
             }
         }
     }
