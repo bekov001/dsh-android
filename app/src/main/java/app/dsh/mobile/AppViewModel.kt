@@ -7,11 +7,17 @@ import app.dsh.mobile.data.Agent
 import app.dsh.mobile.data.AgentStore
 import app.dsh.mobile.data.ChatItem
 import app.dsh.mobile.data.ChatSnapshot
+import app.dsh.mobile.data.DemoApi
+import app.dsh.mobile.data.Link
 import app.dsh.mobile.data.DshApi
 import app.dsh.mobile.data.Folder
 import app.dsh.mobile.data.SessionInfo
 import app.dsh.mobile.data.wire.UnpairedException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -30,14 +36,26 @@ data class UiState(
     val error: String? = null,
     val folders: List<Folder>? = null,
     val chat: ChatSnapshot? = null,
+    val demo: Boolean = false,
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
-    private val store = AgentStore(app)
-    val api: DshApi = (app as DshApp).api
+    private val real: DshApi = (app as DshApp).api
+    private val demo: DshApi by lazy { DemoApi() }
 
-    val agents: StateFlow<List<Agent>> = store.agents
-    val link = api.link
+    /** The host in use: the paired DSH, or the in-memory demo with its own pinned list. */
+    private val host = MutableStateFlow(real)
+    private val api: DshApi get() = host.value
+    private val realStore = AgentStore(app)
+    private val demoStore = AgentStore(app, "demo-agents")
+    private val store: AgentStore get() = if (host.value === real) realStore else demoStore
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val agents: StateFlow<List<Agent>> = host.flatMapLatest { if (it === real) realStore.agents else demoStore.agents }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, realStore.agents.value)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val link: StateFlow<Link> = host.flatMapLatest { it.link }.stateIn(viewModelScope, SharingStarted.Eagerly, real.link.value)
 
     private val ui = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = ui
@@ -45,7 +63,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var following: Job? = null
 
     init {
-        if (api.paired) {
+        if (real.paired) {
             ui.update { it.copy(screen = Screen.Home) }
             loadFolders()
         }
@@ -54,20 +72,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun connect(url: String) {
         ui.update { it.copy(connecting = true, error = null) }
         viewModelScope.launch {
-            runCatching { api.connect(url) }
+            runCatching { real.connect(url) }
                 .onSuccess {
-                    ui.update { it.copy(connecting = false, screen = Screen.Home) }
+                    host.value = real
+                    ui.update { it.copy(connecting = false, screen = Screen.Home, demo = false) }
                     loadFolders()
                 }
                 .onFailure { e -> ui.update { it.copy(connecting = false, error = e.readable()) } }
         }
     }
 
-    /** Forget the host. The pinned list stays: its sessions are still there after pairing again. */
+    /** Explore the app against the built-in made-up host. */
+    fun tryDemo() {
+        following?.cancel()
+        listing?.cancel()
+        demoStore.replace(DemoApi.pinned())
+        host.value = demo
+        ui.value = UiState(screen = Screen.Home, demo = true)
+        loadFolders()
+    }
+
+    /** Leave the demo, or forget the host. The pinned list stays: its sessions are still there after pairing again. */
     fun disconnect() {
         following?.cancel()
-        api.disconnect()
-        ui.value = UiState()
+        listing?.cancel()
+        if (host.value === real) real.disconnect() else host.value = real
+        ui.value = UiState(screen = if (real.paired) Screen.Home else Screen.Connect)
+        if (real.paired) loadFolders()
     }
 
     fun loadEarlier() {
@@ -79,7 +110,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun fail(e: Throwable) {
         if (e is UnpairedException) {
             following?.cancel()
-            api.disconnect()
+            real.disconnect()
             ui.value = UiState(error = e.readable())
         } else ui.update { it.copy(error = e.readable()) }
     }

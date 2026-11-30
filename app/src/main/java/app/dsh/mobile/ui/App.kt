@@ -40,10 +40,11 @@ fun App(model: AppViewModel = viewModel()) {
 
     DshTheme {
         when (val screen = state.screen) {
-            Screen.Connect -> ConnectScreen(state.connecting, state.error, model::connect)
+            Screen.Connect -> ConnectScreen(state.connecting, state.error, model::connect, model::tryDemo)
             Screen.Home -> HomeScreen(
                 agents = agents,
                 link = link,
+                demo = state.demo,
                 onOpen = { model.open(it.sessionId) },
                 onAdd = { picking = true },
                 onRename = { renaming = it },

@@ -1,0 +1,165 @@
+package app.dsh.mobile.data
+
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+
+/**
+ * A made-up host held in memory, behind "Try the demo" on the connect screen:
+ * the whole app can be explored, and screenshots taken, without a DSH install.
+ * Nothing here leaves the device.
+ */
+class DemoApi : DshApi {
+    override val link: StateFlow<Link> = MutableStateFlow(Link.Online)
+    override val paired = false
+
+    private val chats = HashMap<String, MutableStateFlow<ChatSnapshot>>()
+
+    override suspend fun connect(url: String) = Unit
+    override fun disconnect() = chats.clear()
+
+    override suspend fun folders(): List<Folder> {
+        delay(250)
+        val now = System.currentTimeMillis()
+        fun session(id: String, title: String, folder: String, hoursAgo: Int, running: Boolean = false) =
+            SessionInfo(id, title, folder, now - hoursAgo * 3_600_000L, running)
+        return listOf(
+            Folder("~/work/assistant", "assistant", listOf(
+                session("demo-ea", "Inbox triage and weekly plan", "~/work/assistant", 0, running = true),
+                session("demo-finance", "Monthly budget review", "~/work/assistant", 5),
+                session("demo-trip", "Lisbon trip, four days in May", "~/work/assistant", 30),
+            )),
+            Folder("~/work/research", "research", listOf(
+                session("demo-research", "Vector database comparison", "~/work/research", 2),
+                session("demo-papers", "Reading list: retrieval evaluation", "~/work/research", 50),
+            )),
+            Folder("~/code/website", "website", listOf(
+                session("demo-content", "Launch post outline", "~/code/website", 26),
+                session("demo-fix", "Fix flaky checkout test", "~/code/website", 72),
+            )),
+        )
+    }
+
+    private fun chat(sessionId: String) = chats.getOrPut(sessionId) {
+        MutableStateFlow(ChatSnapshot(SCRIPTS[sessionId] ?: SCRIPTS.getValue("demo-ea"), running = false))
+    }
+
+    override fun follow(sessionId: String): Flow<ChatSnapshot> = chat(sessionId)
+
+    override suspend fun loadEarlier(sessionId: String) = Unit
+
+    override suspend fun send(sessionId: String, text: String) {
+        val flow = chat(sessionId)
+        val stamp = System.nanoTime()
+        flow.update { ChatSnapshot(it.items + ChatItem.User("u$stamp", text), running = true) }
+        delay(500)
+        flow.update { it.copy(items = it.items + ChatItem.Thinking("t$stamp", "The demo has no model behind it, so answer with a canned note.")) }
+        delay(400)
+        for (end in 4..REPLY.length + 3 step 4) {
+            delay(30)
+            // A cancelled turn leaves what was already written.
+            if (!flow.value.running) return
+            val part = ChatItem.Assistant("a$stamp", REPLY.take(end), streaming = end < REPLY.length)
+            flow.update { shot -> shot.copy(items = shot.items.filterNot { it.id == part.id } + part) }
+        }
+        flow.update { it.copy(running = false) }
+    }
+
+    override suspend fun cancel(sessionId: String) = chat(sessionId).update { it.copy(running = false) }
+
+    companion object {
+        /** What the home list starts with in the demo. */
+        fun pinned(now: Long = System.currentTimeMillis()) = listOf(
+            Agent("demo-ea", "Executive Assistant", 0, "assistant", "Done. Three things need you today.", now, unread = false),
+            Agent("demo-research", "Researcher", 2, "research", "Short answer: pgvector, unless you outgrow one node.", now - 7_200_000, unread = true),
+            Agent("demo-content", "Content Strategy", 3, "website", "Outline is ready, intro has two options.", now - 93_600_000),
+            Agent("demo-finance", "Finance", 1, "assistant", "Subscriptions are up 18% on last month.", now - 18_000_000, unread = true),
+            Agent("demo-trip", "Trip Planner", 4, "assistant", "Day 2 is the long one: Sintra by train.", now - 108_000_000),
+        )
+
+        private const val REPLY =
+            "This is the built-in demo, so there is no model on the other end. " +
+                "Pair the app with your own DSH from **Remote access** and the same screen talks to your real sessions."
+
+        private val SCRIPTS: Map<String, List<ChatItem>> = mapOf(
+            "demo-ea" to listOf(
+                ChatItem.User("1", "Go through my inbox and tell me what actually needs me today"),
+                ChatItem.Thinking("2", "Read unread mail from the last 24 hours, group by sender, keep only what needs a decision or a reply."),
+                ChatItem.Tool("3", "gmail_search", "is:unread newer_than:1d", ToolState.Done),
+                ChatItem.Tool("4", "calendar_list", "today", ToolState.Done),
+                ChatItem.Assistant(
+                    "5",
+                    "Done. Three things need you today, the rest can wait.\n\n" +
+                        "1. **Contract from Northwind**: they want a signature by 5 pm. Two clauses changed since the last draft.\n" +
+                        "2. **Design review moved** to 14:30. It now overlaps your 1:1, so one of them has to move.\n" +
+                        "3. **Invoice #2041** is 9 days overdue. A short reminder is drafted and waiting.\n\n" +
+                        "Everything else is newsletters and receipts. I archived 23 of them.",
+                ),
+                ChatItem.User("6", "Move the 1:1 to tomorrow morning and show me the changed clauses"),
+                ChatItem.Tool("7", "calendar_update", "1:1 → Thu 09:30", ToolState.Done),
+                ChatItem.Assistant(
+                    "8",
+                    "The 1:1 is now **Thursday 09:30**, invite updated.\n\n" +
+                        "### What changed in the contract\n" +
+                        "- *Clause 4.2*: payment terms went from 30 to 45 days\n" +
+                        "- *Clause 9.1*: liability cap is now tied to fees paid in the last 12 months\n\n" +
+                        "> 9.1 is the one worth a second look before you sign.",
+                ),
+            ),
+            "demo-research" to listOf(
+                ChatItem.User("1", "Compare pgvector, Qdrant and Milvus for about 5 million vectors"),
+                ChatItem.Thinking("2", "At 5M vectors all three work. The differences are operations, filtering and how much infrastructure comes with each."),
+                ChatItem.Tool("3", "web_search", "pgvector hnsw benchmark 5M", ToolState.Done),
+                ChatItem.Tool("4", "web_fetch", "https://example.com/vector-db-benchmarks", ToolState.Done),
+                ChatItem.Assistant(
+                    "5",
+                    "Short answer: **pgvector**, unless you outgrow one node.\n\n" +
+                        "## How they differ\n" +
+                        "- **pgvector**: lives in the Postgres you already run. Filtering is plain SQL. HNSW build is the slow part.\n" +
+                        "- **Qdrant**: fastest filtered search of the three, one binary to operate.\n" +
+                        "- **Milvus**: built for billions. At 5M it is more moving parts than you need.\n\n" +
+                        "A starting point for the index:\n\n" +
+                        "```sql\nCREATE INDEX ON chunks\nUSING hnsw (embedding vector_cosine_ops)\nWITH (m = 16, ef_construction = 64);\n```\n" +
+                        "Measure recall on your own queries before tuning `ef_search`.",
+                ),
+            ),
+            "demo-content" to listOf(
+                ChatItem.User("1", "Outline the launch post. Keep it under 900 words."),
+                ChatItem.Assistant(
+                    "2",
+                    "Outline is ready, intro has two options.\n\n" +
+                        "1. **The problem** in one paragraph, no backstory\n" +
+                        "2. **What we built**, with one screenshot\n" +
+                        "3. **How it works**: three short sections\n" +
+                        "4. **What is next** and where to follow along\n\n" +
+                        "Intro A opens with the customer quote. Intro B opens with the number. I would ship **B**.",
+                ),
+            ),
+            "demo-finance" to listOf(
+                ChatItem.User("1", "How did this month compare to last?"),
+                ChatItem.Tool("2", "sheet_read", "Budget 2026 / November", ToolState.Done),
+                ChatItem.Assistant(
+                    "3",
+                    "Subscriptions are up **18%** on last month, everything else is flat.\n\n" +
+                        "- Two annual renewals landed in the same week\n" +
+                        "- One trial converted that nobody is using\n\n" +
+                        "Cancelling the unused one brings the month back under budget.",
+                ),
+            ),
+            "demo-trip" to listOf(
+                ChatItem.User("1", "Plan four days in Lisbon in May, not too packed"),
+                ChatItem.Assistant(
+                    "2",
+                    "Four days, one main thing per day.\n\n" +
+                        "- **Day 1**: Alfama on foot, sunset at a miradouro\n" +
+                        "- **Day 2**: Sintra by train. Day 2 is the long one\n" +
+                        "- **Day 3**: Belém in the morning, LX Factory after lunch\n" +
+                        "- **Day 4**: slow morning, Gulbenkian, late flight\n\n" +
+                        "Book the Sintra palace tickets ahead; the rest can be decided on the day.",
+                ),
+            ),
+        )
+    }
+}

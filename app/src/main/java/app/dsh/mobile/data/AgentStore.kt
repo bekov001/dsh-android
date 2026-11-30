@@ -8,7 +8,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 /** The pinned list, persisted in app-private preferences. */
-class AgentStore(context: Context) {
+class AgentStore(context: Context, private val key: String = "agents") {
     private val prefs = context.getSharedPreferences("dsh", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val serializer = ListSerializer(Agent.serializer())
@@ -18,7 +18,7 @@ class AgentStore(context: Context) {
 
     fun add(agent: Agent) = change { list -> list.filterNot { it.sessionId == agent.sessionId } + agent }
 
-    fun clear() = change { emptyList() }
+    fun replace(agents: List<Agent>) = change { agents }
 
     fun remove(sessionId: String) = change { list -> list.filterNot { it.sessionId == sessionId } }
 
@@ -27,10 +27,10 @@ class AgentStore(context: Context) {
 
     private fun change(transform: (List<Agent>) -> List<Agent>) {
         state.update(transform)
-        prefs.edit().putString("agents", json.encodeToString(serializer, state.value)).apply()
+        prefs.edit().putString(key, json.encodeToString(serializer, state.value)).apply()
     }
 
     private fun load(): List<Agent> = runCatching {
-        json.decodeFromString(serializer, prefs.getString("agents", null) ?: "[]")
+        json.decodeFromString(serializer, prefs.getString(key, null) ?: "[]")
     }.getOrDefault(emptyList())
 }

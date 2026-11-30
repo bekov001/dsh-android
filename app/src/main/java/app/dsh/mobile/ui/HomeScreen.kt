@@ -48,6 +48,7 @@ import app.dsh.mobile.data.Link
 fun HomeScreen(
     agents: List<Agent>,
     link: Link,
+    demo: Boolean,
     onOpen: (Agent) -> Unit,
     onAdd: () -> Unit,
     onRename: (Agent) -> Unit,
@@ -100,7 +101,7 @@ fun HomeScreen(
                 }
             }
         }
-        StatusRow(link, onDisconnect)
+        StatusRow(link, demo, onDisconnect)
     }
 }
 
@@ -143,14 +144,14 @@ private fun AgentRow(agent: Agent, onOpen: () -> Unit, onRename: () -> Unit, onR
 }
 
 @Composable
-private fun StatusRow(link: Link, onDisconnect: () -> Unit) {
+private fun StatusRow(link: Link, demo: Boolean, onDisconnect: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(
             Modifier.fillMaxWidth().clickable { menu = true }.padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val (dot, label) = when (link) {
+            val (dot, label) = if (demo) Ink.Accent to "Demo" else when (link) {
                 Link.Online -> Ink.Avatars[0] to "Connected"
                 Link.Connecting -> Ink.Avatars[2] to "Connecting…"
                 Link.Offline -> Ink.Danger to "Offline"
@@ -160,7 +161,7 @@ private fun StatusRow(link: Link, onDisconnect: () -> Unit) {
             Text(label, color = Ink.Muted, style = MaterialTheme.typography.bodyMedium)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Ink.Raised) {
-            DropdownMenuItem(text = { Text("Disconnect", color = Ink.Danger) }, onClick = { menu = false; onDisconnect() })
+            DropdownMenuItem(text = { Text(if (demo) "Exit demo" else "Disconnect", color = Ink.Danger) }, onClick = { menu = false; onDisconnect() })
         }
     }
 }

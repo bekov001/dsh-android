@@ -21,6 +21,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,7 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun ConnectScreen(connecting: Boolean, error: String?, onConnect: (String) -> Unit) {
+fun ConnectScreen(connecting: Boolean, error: String?, onConnect: (String) -> Unit, onDemo: () -> Unit) {
     var url by rememberSaveable { mutableStateOf("") }
     Column(
         Modifier.fillMaxSize().background(Ink.Bg).systemBarsPadding().imePadding().padding(horizontal = 24.dp),
@@ -80,7 +81,9 @@ fun ConnectScreen(connecting: Boolean, error: String?, onConnect: (String) -> Un
             if (connecting) CircularProgressIndicator(Modifier.height(20.dp).padding(end = 0.dp), color = Ink.Muted, strokeWidth = 2.dp)
             else Text("Connect", style = MaterialTheme.typography.titleMedium)
         }
-        Spacer(Modifier.height(48.dp))
-        Box(Modifier.align(Alignment.CenterHorizontally))
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = onDemo, modifier = Modifier.align(Alignment.CenterHorizontally).height(48.dp)) {
+            Text("Try the demo", color = Ink.Muted, style = MaterialTheme.typography.bodyLarge)
+        }
     }
 }
