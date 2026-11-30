@@ -2,6 +2,7 @@ package app.dsh.mobile.ui
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.content.consume
@@ -266,7 +267,8 @@ private fun Composer(
         }
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> attach(uris) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> attach(uris) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Attachment.MAX_PER_MESSAGE)) { uris -> attach(uris) }
 
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
@@ -287,13 +289,10 @@ private fun Composer(
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Add, "Attach", tint = Ink.Muted, modifier = Modifier.size(22.dp)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Ink.Raised) {
-                    DropdownMenuItem(text = { Text("Photos and files") }, onClick = { menu = false; picker.launch("*/*") })
-                    DropdownMenuItem(text = { Text("Paste from clipboard") }, onClick = {
+                    DropdownMenuItem(text = { Text("Add files") }, onClick = { menu = false; files.launch("*/*") })
+                    DropdownMenuItem(text = { Text("Add from gallery") }, onClick = {
                         menu = false
-                        val pasted = AttachmentReader.clipboard(context)
-                        if (pasted.uris.isEmpty() && pasted.text.isEmpty()) onProblem("The clipboard is empty.")
-                        if (pasted.text.isNotEmpty()) draft.edit { replace(selection.min, selection.max, pasted.text) }
-                        attach(pasted.uris)
+                        gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                     })
                 }
             }

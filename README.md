@@ -18,7 +18,7 @@ The screenshots show the built-in demo data.
 - **Your own chat list.** Tap `+`, pick a folder, pick one of its sessions, give it a name and a colour. Only the sessions you pinned show up.
 - **Native chat.** Kotlin and Jetpack Compose, no WebView. Markdown, code blocks, collapsed reasoning, tool calls as compact rows, history paging.
 - **Live.** Replies stream in as the model writes them. Stop a running turn from the composer.
-- **Attachments.** Add photos and files from the `+` button, or paste them: from the clipboard, or straight from the keyboard. Images go to the model as images, other files are uploaded to the host.
+- **Attachments.** `+` adds files or gallery photos. Pasting an image or a file into the message field attaches it too. Images go to the model as images, other files are uploaded to the host.
 - **Pair once.** Paste or scan the pairing link from DSH Remote access. The device credential is encrypted with an Android Keystore key.
 - **Demo mode.** "Try the demo" on the first screen runs the whole UI on made-up data, no DSH needed.
 

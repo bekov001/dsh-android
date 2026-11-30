@@ -1,7 +1,5 @@
 package app.dsh.mobile.data
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,7 +9,7 @@ import android.webkit.MimeTypeMap
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
-/** Turns what the picker, the clipboard or the keyboard hands over into [Attachment]s. */
+/** Turns a content URI from a picker, a paste or the keyboard into an [Attachment]. */
 object AttachmentReader {
     /** Longest image side sent as is; larger photos are scaled down to it. */
     private const val MAX_SIDE = 2048
@@ -67,19 +65,5 @@ object AttachmentReader {
         val out = ByteArrayOutputStream()
         fitted.compress(Bitmap.CompressFormat.JPEG, 90, out)
         return Attachment(name.substringBeforeLast('.', name) + ".jpg", "image/jpeg", out.toByteArray())
-    }
-
-    /** What the system clipboard holds, split into attachable items and plain text. */
-    class Pasted(val uris: List<Uri>, val text: String)
-
-    fun clipboard(context: Context): Pasted {
-        val clip: ClipData = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip ?: return Pasted(emptyList(), "")
-        val uris = ArrayList<Uri>()
-        val text = StringBuilder()
-        for (index in 0 until clip.itemCount) {
-            val item = clip.getItemAt(index)
-            item.uri?.let(uris::add) ?: item.text?.let { if (text.isNotEmpty()) text.append('\n'); text.append(it) }
-        }
-        return Pasted(uris, text.toString())
     }
 }
