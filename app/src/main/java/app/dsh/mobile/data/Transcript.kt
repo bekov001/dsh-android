@@ -191,6 +191,7 @@ class Transcript {
     fun render(): ChatSnapshot {
         val items = ArrayList<ChatItem>()
         val tools = HashMap<String, Int>()
+        val approvals = HashMap<String, Int>()
         val unsent = LinkedHashMap(pending)
         var turnOpen = false
         fun tool(callId: String, name: String, arguments: String?) {
@@ -226,6 +227,22 @@ class Transcript {
                     val failed = message["isError"].bool() == true
                     items[at] = (items[at] as ChatItem.Tool).copy(state = if (failed) ToolState.Failed else ToolState.Done)
                 }
+                // The phone cannot answer an approval: the host only asks clients that hold its
+                // event stream, and one that drops mid-request fails the approval. Say where to look.
+                "approval/asked" -> {
+                    val id = data["id"].str() ?: continue
+                    approvals[id] = items.size
+                    items += ChatItem.Notice("approval:$id", "Waiting for approval on your computer: ${data["toolName"].str() ?: "a tool"}")
+                }
+                "approval/decided" -> {
+                    val at = approvals.remove(data["id"].str()) ?: continue
+                    val outcome = when (data["outcome"].str()) {
+                        "allowed-once" -> "allowed"
+                        "rejected" -> "rejected"
+                        else -> "not answered"
+                    }
+                    items[at] = ChatItem.Notice(items[at].id, (items[at] as ChatItem.Notice).text.replace("Waiting for approval on your computer", "Approval $outcome"))
+                }
                 "turn/start" -> turnOpen = true
                 "turn/end" -> {
                     turnOpen = false
@@ -251,7 +268,7 @@ class Transcript {
     }
 
     private companion object {
-        val KEPT = setOf("user/message", "assistant/message", "tool/call", "tool/result", "turn/start", "turn/end")
+        val KEPT = setOf("user/message", "assistant/message", "tool/call", "tool/result", "turn/start", "turn/end", "approval/asked", "approval/decided")
         val lenient = Json { ignoreUnknownKeys = true }
 
         fun TreeMap<Long, JsonObject>.lastKey0(): Long? = if (isEmpty()) null else lastKey()

@@ -29,4 +29,16 @@ interface DshApi {
     suspend fun send(sessionId: String, text: String, attachments: List<Attachment> = emptyList())
 
     suspend fun cancel(sessionId: String)
+
+    /**
+     * Turn ends and new questions across every live session on the host. One
+     * subscription is shared by all collectors and kept open while any collects.
+     */
+    val events: Flow<HostEvent>
+
+    /** The questions this session's agent waits on, kept current while [events] is collected or the chat is followed. */
+    fun questions(sessionId: String): Flow<List<PendingQuestion>>
+
+    /** Answer one pending question call. */
+    suspend fun answer(sessionId: String, callId: String, answers: List<QuestionAnswer>)
 }
