@@ -97,6 +97,14 @@ class DemoApi : DshApi {
         return selection
     }
 
+    /** The demo has a voice: a take is recorded, then dropped, and a canned line comes back. */
+    override suspend fun voiceAvailable() = true
+
+    override suspend fun transcribe(audio: ByteArray, mimeType: String): Transcription {
+        delay(700)
+        return Transcription("Remind me to call the bank at five tomorrow")
+    }
+
     companion object {
         /** What the home list starts with in the demo. */
         fun pinned(now: Long = System.currentTimeMillis()) = listOf(

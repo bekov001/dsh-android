@@ -11,7 +11,10 @@ import kotlinx.serialization.Serializable
 data class Credential(val base: String, val device: String? = null, val cookie: String? = null) {
     private val prefix get() = if (device != null) "/remote" else ""
 
-    fun api(endpoint: String) = "$base$prefix/api/$endpoint"
+    fun api(endpoint: String) = url("/api/$endpoint")
+
+    /** Any host route, e.g. a plugin's `/dsh-voice/status`; a paired phone reaches it through `/remote`. */
+    fun url(path: String) = "$base$prefix$path"
 
     val headers: Map<String, String>
         get() = when {

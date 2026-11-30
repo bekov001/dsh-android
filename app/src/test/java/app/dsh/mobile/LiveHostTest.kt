@@ -86,6 +86,15 @@ class LiveHostTest {
             assertTrue(!shot.hasEarlier || pages == 200)
         }
 
+        // dsh-voice answers its status probe when the plugin is installed. A clip is sent only
+        // when DSH_LIVE_VOICE names an audio file: that spends one call on the host's STT chain.
+        println("voice=${client.voiceAvailable()}")
+        System.getenv("DSH_LIVE_VOICE")?.let { path ->
+            val heard = client.transcribe(File(path).readBytes(), "audio/mp4")
+            println("transcribed chars=${heard.text.length} action=${heard.action}")
+            assertTrue(heard.text.isNotBlank())
+        }
+
         // The control stream opens read-only and fills the question state of live sessions.
         val events = launch { client.events.collect { } }
         val live = withTimeout(20_000) { client.questions(sessions.maxBy { it.updatedAt }.id).first() }

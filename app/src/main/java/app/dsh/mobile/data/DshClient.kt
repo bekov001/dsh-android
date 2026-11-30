@@ -19,6 +19,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.decodeFromStream
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.shareIn
@@ -318,6 +321,55 @@ class DshClient(
         choices[sessionId]?.chose(selected)
         nudge(sessionId).tryEmit(Unit)
         return selected
+    }
+
+    /** Voice clips can take a while on a local engine; dsh-voice itself gives up after two minutes. */
+    private val voiceHttp by lazy { this.http.newBuilder().readTimeout(150, TimeUnit.SECONDS).build() }
+
+    private fun Request.Builder.signed(held: Credential) = apply { held.headers.forEach { (name, value) -> header(name, value) } }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    override suspend fun voiceAvailable(): Boolean = try {
+        val held = credential()
+        http.execute(Request.Builder().url(held.url("/dsh-voice/status")).signed(held).build()).use { response ->
+            // A host without the plugin may answer with its web page, so only a JSON `ok` counts.
+            response.isSuccessful && response.header("Content-Type")?.contains("json") == true &&
+                withContext(Dispatchers.IO) { WireJson.decodeFromStream(VoiceStatus.serializer(), response.body!!.byteStream()).ok }
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
+    }
+
+    override suspend fun transcribe(audio: ByteArray, mimeType: String): Transcription {
+        val held = credential()
+        val body = buildJsonObject {
+            put("dataBase64", Base64.getEncoder().encodeToString(audio))
+            put("mimeType", mimeType)
+            put("mode", "dictation")
+        }
+        val request = Request.Builder().url(held.url("/dsh-voice/transcribe"))
+            .post(body.toString().toRequestBody("application/json".toMediaType())).signed(held).build()
+        val (status, root) = online {
+            voiceHttp.execute(request).use { response ->
+                response.code to withContext(Dispatchers.IO) { runCatching { WireJson.parseToJsonElement(response.body?.string().orEmpty()).obj() }.getOrNull() }
+            }
+        }
+        if (status == 401) throw UnpairedException()
+        val reply = root?.let { runCatching { WireJson.decodeFromJsonElement(VoiceReply.serializer(), it) }.getOrNull() }
+        if (reply?.ok == true) return Transcription(reply.text.orEmpty(), reply.action)
+        // The /remote proxy reports in the RPC envelope, dsh-voice in its own `{ok, error}`.
+        val code = (reply?.error?.code ?: root?.get("result").obj()?.get("error").obj()?.get("code").str()) ?: "http-$status"
+        val message = reply?.error?.message ?: root?.get("result").obj()?.get("error").obj()?.get("message").str().orEmpty()
+        throw when (code) {
+            "unpaired" -> UnpairedException()
+            "forbidden" -> RemoteException(code, "The computer refused voice input from this phone.")
+            "too-large" -> RemoteException(code, "That recording is longer than the computer's voice settings allow.")
+            "no-audio", "decode" -> RemoteException(code, "The recording came out empty. Try again.")
+            "chain" -> RemoteException(code, if ("empty" in message) "No speech was heard. Try again closer to the mic." else "Speech to text failed on the computer: $message")
+            else -> RemoteException(code, message.ifEmpty { "Voice input failed ($status)." })
+        }
     }
 
     override suspend fun cancel(sessionId: String) {

@@ -53,4 +53,14 @@ interface DshApi {
      * running keeps the model it started with. Returns what the host settled on.
      */
     suspend fun selectModel(sessionId: String, selection: ModelSelection): ModelSelection
+
+    /**
+     * Whether the host runs the dsh-voice plugin, which keeps the
+     * speech-to-text keys and engines on the computer. Never throws: any
+     * failure reads as no voice.
+     */
+    suspend fun voiceAvailable(): Boolean
+
+    /** Turn one recorded clip into text with dsh-voice's dictation chain. */
+    suspend fun transcribe(audio: ByteArray, mimeType: String): Transcription
 }
