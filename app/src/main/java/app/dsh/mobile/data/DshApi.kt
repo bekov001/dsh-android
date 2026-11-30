@@ -1,0 +1,31 @@
+package app.dsh.mobile.data
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+
+/** The host as the UI sees it; [DshClient] speaks the DSH wire protocol. */
+interface DshApi {
+    val link: StateFlow<Link>
+
+    /** Whether a credential from an earlier launch is held. */
+    val paired: Boolean
+
+    /** Pair with the host named by a pairing link (or a loopback launch link). Throws with a readable message. */
+    suspend fun connect(url: String)
+
+    /** Forget the host. */
+    fun disconnect()
+
+    /** Sessions grouped by the folder they run in, newest first. */
+    suspend fun folders(): List<Folder>
+
+    /** The session's transcript, kept current until the collector stops. */
+    fun follow(sessionId: String): Flow<ChatSnapshot>
+
+    /** Load the page before the oldest message held; the follow flow emits the result. */
+    suspend fun loadEarlier(sessionId: String)
+
+    suspend fun send(sessionId: String, text: String)
+
+    suspend fun cancel(sessionId: String)
+}

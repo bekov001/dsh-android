@@ -1,0 +1,247 @@
+package app.dsh.mobile.data
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
+import java.util.TreeMap
+
+internal fun JsonElement?.obj(): JsonObject? = this as? JsonObject
+internal fun JsonElement?.arr(): JsonArray? = this as? JsonArray
+internal fun JsonElement?.str(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+internal fun JsonElement?.long(): Long? = (this as? JsonPrimitive)?.longOrNull
+internal fun JsonElement?.bool(): Boolean? = (this as? JsonPrimitive)?.booleanOrNull
+
+/**
+ * One session's transcript, folded from what `session/follow` and
+ * `session/page` deliver: durable events keyed by their dense `seq`, the
+ * assistant attempt still streaming, and prompts sent but not yet echoed.
+ * Only the event types the chat renders are kept; a snapshot is mostly
+ * `request/header` records, which are dropped on arrival.
+ */
+class Transcript {
+    private val events = TreeMap<Long, JsonObject>()
+    private var cursorSeq = 0L
+    private var more = false
+    private var live: Live? = null
+    private var commitSeq: Long? = null
+    private val pending = LinkedHashMap<String, String>()
+
+    private class Live(val attemptId: String) {
+        val blocks = TreeMap<Int, LiveBlock>()
+    }
+
+    private class LiveBlock(var type: String) {
+        val text = StringBuilder()
+        var name = ""
+    }
+
+    /** `throughSeq` for paging: the newest seq the host has confirmed. */
+    val cursor: Long @Synchronized get() = cursorSeq
+
+    /** Oldest seq held, the exclusive `beforeSeq` of the next older page. */
+    val firstSeq: Long? @Synchronized get() = oldest
+
+    private var oldest: Long? = null
+
+    /** The first frame of a follow stream; also what a reopened stream starts with. */
+    @Synchronized
+    fun snapshot(frame: JsonObject) {
+        cursorSeq = frame["cursor"].long() ?: cursorSeq
+        val records = frame["records"].arr().orEmpty()
+        val first = records.firstNotNullOfOrNull { it.obj()?.get("event").obj()?.get("seq").long() }
+        // A snapshot that starts past what is held leaves a gap: restart from it.
+        if (first != null && oldest != null && first > (events.lastKey0() ?: 0) + 1) {
+            events.clear()
+            oldest = null
+        }
+        if (oldest == null || (first != null && first <= oldest!!)) more = frame["hasMore"].bool() ?: false
+        records.forEach { it.obj()?.get("event").obj()?.let(::store) }
+        live = null
+        commitSeq = null
+        frame["assistantStream"].obj()?.get("activeAttempt").obj()?.let { attempt ->
+            val started = Live(attempt["attemptId"].str().orEmpty())
+            live = started
+            attempt["stream"].arr().orEmpty().forEach { it.obj()?.let { record -> compact(started, record) } }
+        }
+    }
+
+    @Synchronized
+    fun event(event: JsonObject) {
+        val seq = event["seq"].long() ?: return
+        store(event)
+        if (seq > cursorSeq) cursorSeq = seq
+        if (commitSeq != null && seq >= commitSeq!!) {
+            live = null
+            commitSeq = null
+        }
+    }
+
+    /** One `assistant-stream` frame of the attempt being generated. */
+    @Synchronized
+    fun stream(frame: JsonObject) {
+        when (frame["type"].str()) {
+            "start" -> {
+                live = Live(frame["attemptId"].str().orEmpty())
+                commitSeq = null
+            }
+            "chunk" -> frame["chunk"].obj()?.let { chunk -> (live ?: Live(frame["attemptId"].str().orEmpty()).also { live = it }).apply(chunk) }
+            "end" -> {
+                val outcome = frame["outcome"].obj()
+                val seq = outcome?.get("seq").long()
+                // The durable message may trail this frame; hold the buffer until it lands.
+                if (outcome?.get("kind").str() == "committed" && seq != null && !events.containsKey(seq)) commitSeq = seq
+                else live = null
+            }
+        }
+    }
+
+    /** An older page from `session/page`. */
+    @Synchronized
+    fun older(records: List<JsonObject>, hasMore: Boolean) {
+        records.forEach { it["event"].obj()?.let(::store) }
+        more = hasMore
+    }
+
+    @Synchronized
+    fun optimistic(requestId: String, text: String) {
+        pending[requestId] = text
+    }
+
+    @Synchronized
+    fun dropOptimistic(requestId: String) {
+        pending.remove(requestId)
+    }
+
+    private fun store(event: JsonObject) {
+        val seq = event["seq"].long() ?: return
+        if (oldest == null || seq < oldest!!) oldest = seq
+        event["surfaceOp"].obj()?.takeIf { it["op"].str() == "replace" }?.let { op ->
+            val start = op["startSeq"].long() ?: seq
+            val end = op["endSeq"].long() ?: seq
+            events.subMap(start, true, end, true).clear()
+        }
+        if (event["type"].str() in KEPT) events[seq] = event
+    }
+
+    private fun Live.apply(chunk: JsonObject) {
+        val index = (chunk["index"].long() ?: 0).toInt()
+        when (chunk["type"].str()) {
+            "block-start" -> blocks[index] = LiveBlock(chunk["blockType"].str() ?: "text")
+            "text-delta" -> blocks.getOrPut(index) { LiveBlock("text") }.text.append(chunk["text"].str().orEmpty())
+            "reasoning-delta" -> blocks.getOrPut(index) { LiveBlock("reasoning") }.text.append(chunk["text"].str().orEmpty())
+            "tool-call-delta" -> blocks.getOrPut(index) { LiveBlock("tool-call") }.let { block ->
+                chunk["name"].str()?.let { block.name = it }
+                block.text.append(chunk["argumentsDelta"].str().orEmpty())
+            }
+        }
+    }
+
+    /** The run-length form an attempt's stream takes in a snapshot. */
+    private fun compact(target: Live, record: JsonObject) {
+        val index = (record["index"].long() ?: 0).toInt()
+        when (record["type"].str()) {
+            "chunk" -> record["chunk"].obj()?.let { target.apply(it) }
+            "text-chunks" -> target.blocks.getOrPut(index) { LiveBlock("text") }.text.append(record["texts"].joined())
+            "reasoning-chunks" -> target.blocks.getOrPut(index) { LiveBlock("reasoning") }.text.append(record["texts"].joined())
+            "tool-call-chunks" -> target.blocks.getOrPut(index) { LiveBlock("tool-call") }.let { block ->
+                record["name"].str()?.let { block.name = it }
+                block.text.append(record["args"].joined())
+            }
+        }
+    }
+
+    @Synchronized
+    fun render(): ChatSnapshot {
+        val items = ArrayList<ChatItem>()
+        val tools = HashMap<String, Int>()
+        val unsent = LinkedHashMap(pending)
+        var turnOpen = false
+        fun tool(callId: String, name: String, arguments: String?) {
+            if (callId in tools) return
+            tools[callId] = items.size
+            items += ChatItem.Tool("tool:$callId", name, toolDetail(arguments), ToolState.Running)
+        }
+        for ((seq, event) in events) {
+            val data = event["data"].obj() ?: continue
+            when (event["type"].str()) {
+                "user/message" -> {
+                    val source = data["source"].obj()
+                    if (source?.get("kind").str() != "user") continue
+                    source?.get("rpcId").str()?.let { unsent.remove(it); pending.remove(it) }
+                    items += ChatItem.User("user:$seq", contentText(data["content"]))
+                }
+                "assistant/message" -> {
+                    val message = data["message"].obj() ?: continue
+                    message["content"].arr().orEmpty().forEachIndexed { index, part ->
+                        val block = part.obj() ?: return@forEachIndexed
+                        val text = block["text"].str().orEmpty()
+                        when (block["type"].str()) {
+                            "text" -> if (text.isNotBlank()) items += ChatItem.Assistant("msg:$seq:$index", text)
+                            "reasoning" -> if (text.isNotBlank()) items += ChatItem.Thinking("msg:$seq:$index", text)
+                            "tool-call" -> tool(block["id"].str() ?: "$seq:$index", block["name"].str().orEmpty(), block["arguments"].str())
+                        }
+                    }
+                }
+                "tool/call" -> tool(data["callId"].str() ?: "$seq", data["name"].str().orEmpty(), data["arguments"].str())
+                "tool/result" -> {
+                    val message = data["message"].obj() ?: continue
+                    val at = tools[message["toolCallId"].str()] ?: continue
+                    val failed = message["isError"].bool() == true
+                    items[at] = (items[at] as ChatItem.Tool).copy(state = if (failed) ToolState.Failed else ToolState.Done)
+                }
+                "turn/start" -> turnOpen = true
+                "turn/end" -> {
+                    turnOpen = false
+                    val reason = data["reason"].obj()
+                    if (reason?.get("kind").str() == "error") {
+                        items += ChatItem.Notice("end:$seq", reason?.get("error").obj()?.get("message").str() ?: "The turn failed")
+                    }
+                }
+            }
+        }
+        live?.let { attempt ->
+            for ((index, block) in attempt.blocks) {
+                val id = "live:${attempt.attemptId}:$index"
+                when (block.type) {
+                    "text" -> if (block.text.isNotBlank()) items += ChatItem.Assistant(id, block.text.toString(), streaming = true)
+                    "reasoning" -> if (block.text.isNotBlank()) items += ChatItem.Thinking(id, block.text.toString(), streaming = true)
+                    "tool-call" -> items += ChatItem.Tool(id, block.name, toolDetail(block.text.toString()), ToolState.Running)
+                }
+            }
+        }
+        for ((requestId, text) in unsent) items += ChatItem.User("sent:$requestId", text)
+        return ChatSnapshot(items, running = turnOpen || live != null || unsent.isNotEmpty(), hasEarlier = more)
+    }
+
+    private companion object {
+        val KEPT = setOf("user/message", "assistant/message", "tool/call", "tool/result", "turn/start", "turn/end")
+        val lenient = Json { ignoreUnknownKeys = true }
+
+        fun TreeMap<Long, JsonObject>.lastKey0(): Long? = if (isEmpty()) null else lastKey()
+
+        fun JsonElement?.joined(): String = arr().orEmpty().joinToString("") { it.str().orEmpty() }
+
+        fun contentText(content: JsonElement?): String = content.arr().orEmpty().mapNotNull { part ->
+            val block = part.obj() ?: return@mapNotNull null
+            when (block["type"].str()) {
+                "text" -> block["text"].str()
+                "image" -> "[image]"
+                "file" -> "[file: ${block["attachment"].obj()?.get("name").str() ?: "attachment"}]"
+                else -> null
+            }
+        }.joinToString("\n").trim()
+
+        /** A short human hint from a tool's JSON arguments: its first string value. */
+        fun toolDetail(arguments: String?): String {
+            if (arguments.isNullOrBlank()) return ""
+            val parsed = runCatching { lenient.parseToJsonElement(arguments) }.getOrNull().obj() ?: return ""
+            val first = parsed.values.firstNotNullOfOrNull { it.str()?.takeIf(String::isNotBlank) } ?: return ""
+            return first.lineSequence().first().take(80)
+        }
+    }
+}

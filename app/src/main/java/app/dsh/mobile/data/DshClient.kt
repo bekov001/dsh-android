@@ -1,0 +1,236 @@
+package app.dsh.mobile.data
+
+import app.dsh.mobile.data.wire.Credential
+import app.dsh.mobile.data.wire.CredentialVault
+import app.dsh.mobile.data.wire.Mux
+import app.dsh.mobile.data.wire.RemoteException
+import app.dsh.mobile.data.wire.Rpc
+import app.dsh.mobile.data.wire.SessionListValue
+import app.dsh.mobile.data.wire.SessionPageValue
+import app.dsh.mobile.data.wire.UnpairedException
+import app.dsh.mobile.data.wire.WireJson
+import app.dsh.mobile.data.wire.execute
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.TimeZone
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+/**
+ * The DSH host over its Typert wire: unary calls on `/api/<endpoint>` and
+ * logical streams on the `/api/remote.mux` WebSocket, both under `/remote`
+ * for a paired phone. The `$events` stream is deliberately not opened: a
+ * client holding it must answer every approval waterfall, and one that does
+ * not stalls tool approvals for every other client.
+ */
+class DshClient(
+    private val vault: CredentialVault,
+    private val deviceLabel: String = "DSH Android",
+    http: OkHttpClient? = null,
+) : DshApi {
+    private val http = http ?: OkHttpClient.Builder()
+        .followRedirects(false)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        // The host pings every 2 s and OkHttp answers; this catches a dead tunnel between its pings.
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build()
+
+    @Volatile
+    private var held: Credential? = vault.load()
+
+    private val state = MutableStateFlow(if (held != null) Link.Connecting else Link.Offline)
+    override val link: StateFlow<Link> = state
+    override val paired: Boolean get() = held != null
+
+    private fun credential() = held ?: throw UnpairedException()
+    private val rpc = Rpc(this.http, ::credential)
+    private val mux = Mux(this.http, ::credential) { open -> state.value = if (open) Link.Online else Link.Offline }
+
+    private val transcripts = ConcurrentHashMap<String, Transcript>()
+    private val nudges = ConcurrentHashMap<String, MutableSharedFlow<Unit>>()
+
+    private fun nudge(sessionId: String) =
+        nudges.getOrPut(sessionId) { MutableSharedFlow(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST) }
+
+    override suspend fun connect(url: String) {
+        state.value = Link.Connecting
+        try {
+            val parsed = url.trim().toHttpUrlOrNull() ?: throw IllegalArgumentException("That is not a link. Paste the pairing link from Remote access.")
+            val base = "${parsed.scheme}://${parsed.host}" + if (parsed.port != okhttp3.HttpUrl.defaultPort(parsed.scheme)) ":${parsed.port}" else ""
+            val pair = parsed.queryParameter("pair")
+            val token = parsed.queryParameter("token")
+            val credential = when {
+                pair != null -> pair(base, pair)
+                token != null -> launch(parsed)
+                else -> throw IllegalArgumentException("This link has no pairing code. Open Remote access on your computer and copy the pairing link.")
+            }
+            held = credential
+            // Prove the credential before keeping it.
+            rpc.call("session/canOpenWorkspacePath", JsonObject(emptyMap()))
+            vault.save(credential)
+            state.value = Link.Online
+        } catch (e: Exception) {
+            held = vault.load()
+            state.value = Link.Offline
+            throw e
+        }
+    }
+
+    /** `POST /api/pair/accept`: trade the short-lived pairing token for a device id. */
+    private suspend fun pair(base: String, token: String): Credential {
+        val body = buildJsonObject { put("token", token) }.toString().toRequestBody("application/json".toMediaType())
+        val request = Request.Builder().url("$base/api/pair/accept").post(body).header("User-Agent", deviceLabel).build()
+        http.execute(request).use { response ->
+            val answer = runCatching { WireJson.parseToJsonElement(response.body?.string().orEmpty()) }.getOrNull().obj()
+            val device = answer?.get("deviceId").str()
+            if (response.isSuccessful && device != null) return Credential(base, device = device)
+            throw IOException(
+                when (answer?.get("code").str()) {
+                    "invalid" -> "This pairing link has expired. Refresh the QR code in Remote access and copy the new link."
+                    "rate-limited" -> "Too many attempts. Wait half a minute and try again."
+                    "forbidden" -> "The computer refused this address. Use the link exactly as Remote access shows it."
+                    else -> "Pairing failed (${response.code})."
+                },
+            )
+        }
+    }
+
+    /** A loopback launch link: `GET /?token=` answers 303 with the browser-session cookie. */
+    private suspend fun launch(url: okhttp3.HttpUrl): Credential {
+        http.execute(Request.Builder().url(url).build()).use { response ->
+            val cookie = response.headers("Set-Cookie").firstOrNull { it.startsWith("dsh-auth-") }?.substringBefore(';')
+                ?: throw IOException("The computer did not accept this link (${response.code}). It changes every time DSH restarts.")
+            return Credential("${url.scheme}://${url.host}:${url.port}", cookie = cookie)
+        }
+    }
+
+    override fun disconnect() {
+        held = null
+        vault.save(null)
+        transcripts.clear()
+        state.value = Link.Offline
+    }
+
+    override suspend fun folders(): List<Folder> = online {
+        val rows = rpc.call("session/list", buildJsonObject { put("_request", JsonObject(emptyMap())) }, SessionListValue.serializer())?.items.orEmpty()
+        rows.asSequence()
+            // Subagent runs share the list with real sessions and outnumber them.
+            .filter { it.origin != "subagent" && it.parentSessionId == null && !it.blank }
+            .map { SessionInfo(it.sessionId, it.title?.takeIf(String::isNotBlank) ?: "Untitled", it.cwd, it.updatedAt, it.running) }
+            .groupBy { it.folderPath }
+            .map { (path, sessions) ->
+                Folder(path, path.trimEnd('/').substringAfterLast('/').ifEmpty { path.ifEmpty { "No folder" } }, sessions.sortedByDescending { it.updatedAt })
+            }
+            .sortedByDescending { it.sessions.first().updatedAt }
+    }
+
+    override fun follow(sessionId: String): Flow<ChatSnapshot> {
+        val transcript = transcripts.getOrPut(sessionId) { Transcript() }
+        val request = buildJsonObject {
+            put("request", buildJsonObject {
+                put("address", address(sessionId))
+                put("maxMessages", PAGE)
+                put("assistantStream", true)
+            })
+        }
+        return channelFlow {
+            launch { nudge(sessionId).collect { send(Unit) } }
+            var attempt = 0
+            while (true) {
+                try {
+                    mux.open("session/follow", request).collect { frame ->
+                        attempt = 0
+                        when (frame["type"].str()) {
+                            "snapshot" -> transcript.snapshot(frame)
+                            "event" -> frame["event"].obj()?.let(transcript::event)
+                            "assistant-stream" -> frame["frame"].obj()?.let(transcript::stream)
+                        }
+                        send(Unit)
+                    }
+                } catch (e: IOException) {
+                    // Logical streams die with the socket; reopen and merge the new snapshot by seq.
+                }
+                delay(BACKOFF_MS[attempt.coerceAtMost(BACKOFF_MS.lastIndex)])
+                attempt++
+            }
+        }.conflate().map { transcript.render() }
+    }
+
+    override suspend fun loadEarlier(sessionId: String) {
+        val transcript = transcripts[sessionId] ?: return
+        val before = transcript.firstSeq ?: return
+        val request = buildJsonObject {
+            put("request", buildJsonObject {
+                put("address", address(sessionId))
+                put("throughSeq", transcript.cursor)
+                put("beforeSeq", before)
+                put("maxMessages", PAGE)
+            })
+        }
+        val page = online { rpc.call("session/page", request, SessionPageValue.serializer()) } ?: return
+        transcript.older(page.records, page.hasMore)
+        nudge(sessionId).tryEmit(Unit)
+    }
+
+    override suspend fun send(sessionId: String, text: String) {
+        val requestId = UUID.randomUUID().toString()
+        val transcript = transcripts.getOrPut(sessionId) { Transcript() }
+        transcript.optimistic(requestId, text)
+        nudge(sessionId).tryEmit(Unit)
+        val request = buildJsonObject {
+            put("request", buildJsonObject {
+                put("requestId", requestId)
+                put("sessionId", sessionId)
+                put("mode", "queue")
+                put("content", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) })
+                put("clientTimeZone", TimeZone.getDefault().id)
+            })
+        }
+        try {
+            online { rpc.call("session/prompt", request) }
+        } catch (e: Exception) {
+            transcript.dropOptimistic(requestId)
+            nudge(sessionId).tryEmit(Unit)
+            throw if (e is RemoteException && e.code == "session/model-unavailable") IOException("This chat's model is unavailable on the computer.") else e
+        }
+    }
+
+    override suspend fun cancel(sessionId: String) {
+        online { rpc.call("session/cancel", buildJsonObject { put("request", buildJsonObject { put("sessionId", sessionId) }) }) }
+    }
+
+    private fun address(sessionId: String) = buildJsonObject { put("kind", "session"); put("sessionId", sessionId) }
+
+    /** Run a call and let its outcome set the link state the home screen shows. */
+    private suspend fun <T> online(block: suspend () -> T): T = try {
+        block().also { state.value = Link.Online }
+    } catch (e: IOException) {
+        state.value = Link.Offline
+        throw IOException("Can't reach your computer. Check that DSH is running and the tunnel is up.", e)
+    }
+
+    private companion object {
+        const val PAGE = 40
+        val BACKOFF_MS = longArrayOf(500, 1000, 2000, 4000, 8000, 10000)
+    }
+}

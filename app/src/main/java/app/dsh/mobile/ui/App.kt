@@ -1,0 +1,94 @@
+package app.dsh.mobile.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.border
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.dsh.mobile.AppViewModel
+import app.dsh.mobile.Screen
+import app.dsh.mobile.data.Agent
+
+@Composable
+fun App(model: AppViewModel = viewModel()) {
+    val state by model.state.collectAsStateWithLifecycle()
+    val agents by model.agents.collectAsStateWithLifecycle()
+    val link by model.link.collectAsStateWithLifecycle()
+    var picking by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<Agent?>(null) }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    DshTheme {
+        when (val screen = state.screen) {
+            Screen.Connect -> ConnectScreen(state.connecting, state.error, model::connect)
+            Screen.Home -> HomeScreen(
+                agents = agents,
+                link = link,
+                onOpen = { model.open(it.sessionId) },
+                onAdd = { picking = true },
+                onRename = { renaming = it },
+                onRemove = { model.unpin(it.sessionId) },
+                onDisconnect = model::disconnect,
+            )
+            is Screen.Chat -> {
+                BackHandler(onBack = model::back)
+                val agent = agents.firstOrNull { it.sessionId == screen.sessionId }
+                if (agent == null) LaunchedEffect(Unit) { model.back() }
+                else ChatScreen(agent, state.chat, state.error, model::back, model::send, model::stop, model::loadEarlier)
+            }
+        }
+        if (picking) {
+            LaunchedEffect(Unit) { model.loadFolders() }
+            PickerSheet(
+                folders = state.folders,
+                pinned = agents.mapTo(HashSet()) { it.sessionId },
+                error = state.error,
+                // Without this, focus falls back to the search field and the keyboard stays up.
+                onDismiss = { picking = false; focus.clearFocus(); keyboard?.hide(); model.dismissError() },
+                onPin = model::pin,
+            )
+        }
+        renaming?.let { agent ->
+            var name by remember(agent.sessionId) { mutableStateOf(agent.name) }
+            AlertDialog(
+                onDismissRequest = { renaming = null },
+                containerColor = Ink.Surface,
+                title = { Text("Rename chat") },
+                text = {
+                    Box(Modifier.fillMaxWidth().border(1.dp, Ink.Line, RoundedCornerShape(14.dp)).padding(14.dp)) {
+                        BasicTextField(
+                            value = name,
+                            onValueChange = { name = it.take(40) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Ink.Text),
+                            cursorBrush = SolidColor(Ink.Text),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                },
+                confirmButton = { TextButton(onClick = { model.rename(agent.sessionId, name); renaming = null }) { Text("Save") } },
+                dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel", color = Ink.Muted) } },
+            )
+        }
+    }
+}
