@@ -7,6 +7,7 @@ import app.dsh.mobile.data.wire.RemoteException
 import app.dsh.mobile.data.wire.Rpc
 import app.dsh.mobile.data.wire.SessionListValue
 import app.dsh.mobile.data.wire.SessionPageValue
+import app.dsh.mobile.data.wire.SessionRow
 import app.dsh.mobile.data.wire.UnpairedException
 import app.dsh.mobile.data.wire.WireJson
 import app.dsh.mobile.data.wire.execute
@@ -133,15 +134,7 @@ class DshClient(
 
     override suspend fun folders(): List<Folder> = online {
         val rows = rpc.call("session/list", buildJsonObject { put("_request", JsonObject(emptyMap())) }, SessionListValue.serializer())?.items.orEmpty()
-        rows.asSequence()
-            // Subagent runs share the list with real sessions and outnumber them.
-            .filter { it.origin != "subagent" && it.parentSessionId == null && !it.blank }
-            .map { SessionInfo(it.sessionId, it.title?.takeIf(String::isNotBlank) ?: "Untitled", it.cwd, it.updatedAt, it.running) }
-            .groupBy { it.folderPath }
-            .map { (path, sessions) ->
-                Folder(path, path.trimEnd('/').substringAfterLast('/').ifEmpty { path.ifEmpty { "No folder" } }, sessions.sortedByDescending { it.updatedAt })
-            }
-            .sortedByDescending { it.sessions.first().updatedAt }
+        foldersOf(rows)
     }
 
     override fun follow(sessionId: String): Flow<ChatSnapshot> {
@@ -229,8 +222,22 @@ class DshClient(
         throw IOException("Can't reach your computer. Check that DSH is running and the tunnel is up.", e)
     }
 
-    private companion object {
-        const val PAGE = 40
-        val BACKOFF_MS = longArrayOf(500, 1000, 2000, 4000, 8000, 10000)
+    companion object {
+        /**
+         * Group the host's flat session list by working folder, newest first.
+         * Only `origin: "subagent"` rows are dropped. A parent id alone does not
+         * mark a subagent: a forked session keeps its parent and is a real chat.
+         */
+        fun foldersOf(rows: List<SessionRow>): List<Folder> = rows.asSequence()
+            .filter { it.origin != "subagent" && !it.blank }
+            .map { SessionInfo(it.sessionId, it.title?.takeIf(String::isNotBlank) ?: "Untitled", it.cwd, it.updatedAt, it.running) }
+            .groupBy { it.folderPath }
+            .map { (path, sessions) ->
+                Folder(path, path.trimEnd('/').substringAfterLast('/').ifEmpty { path.ifEmpty { "No folder" } }, sessions.sortedByDescending { it.updatedAt })
+            }
+            .sortedByDescending { it.sessions.first().updatedAt }
+
+        private const val PAGE = 40
+        private val BACKOFF_MS = longArrayOf(500, 1000, 2000, 4000, 8000, 10000)
     }
 }
