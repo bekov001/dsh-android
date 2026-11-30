@@ -23,6 +23,10 @@ data class Agent(
     val preview: String = "",
     val lastActivity: Long = 0,
     val unread: Boolean = false,
+    /** Which face the avatar draws ([app.dsh.mobile.ui.Faces]); -1 for chats pinned before faces existed. */
+    val face: Int = -1,
+    /** Agent mode: notify only when the agent pings or asks, not after every reply. */
+    val agentMode: Boolean = false,
 )
 
 /** A file or image picked for the next message, read into memory. */

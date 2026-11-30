@@ -22,6 +22,7 @@ class HostWatch {
 
     private val outlines = HashMap<String, Outline>()
     private val known = HashMap<String, Set<String>>()
+    private val pings = HashMap<String, Int>()
     private val state = MutableStateFlow<Map<String, List<PendingQuestion>>>(emptyMap())
 
     /** Active question calls per session id. */
@@ -31,11 +32,13 @@ class HostWatch {
     fun baseline(value: JsonObject) {
         outlines.clear()
         known.clear()
+        pings.clear()
         val sessions = value["projections"].obj().orEmpty()
         val next = HashMap(state.value)
         for ((sessionId, entry) in sessions) {
             val values = entry.obj()?.get("values").obj() ?: continue
             values["turnOutline"]?.let { outlines[sessionId] = outline(it) }
+            values["pings"]?.let { pings[sessionId] = pingsOf(it).count }
             if ("userQuestions" in values) {
                 val active = active(values["userQuestions"])
                 known[sessionId] = active.mapTo(HashSet()) { it.callId }
@@ -57,6 +60,12 @@ class HostWatch {
                 val finished = before != null && now.response.isNotEmpty() &&
                     (now.turns > before.turns || before.response.isEmpty())
                 if (finished) listOf(HostEvent.TurnFinished(sessionId, now.response)) else emptyList()
+            }
+            "pings" -> {
+                val now = pingsOf(value)
+                val before = pings.put(sessionId, now.count)
+                // A session first seen here pinged just now: its count only rises when a ping is sent.
+                if (now.count > (before ?: 0) && now.last != null) listOf(HostEvent.Pinged(sessionId, now.last.message)) else emptyList()
             }
             "userQuestions" -> {
                 val active = active(value)
@@ -89,6 +98,10 @@ class HostWatch {
         val turns = value.arr().orEmpty()
         return Outline(turns.size, turns.lastOrNull().obj()?.get("response").str().orEmpty())
     }
+
+    private fun pingsOf(value: JsonElement?): PingsProjection = runCatching {
+        WireJson.decodeFromJsonElement(PingsProjection.serializer(), value ?: return PingsProjection())
+    }.getOrDefault(PingsProjection())
 
     private fun active(value: JsonElement?): List<PendingQuestion> = runCatching {
         WireJson.decodeFromJsonElement(QuestionsProjection.serializer(), value ?: return emptyList()).active

@@ -12,17 +12,22 @@ A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/de
 
 *Unofficial community project. Not affiliated with or endorsed by DeepSeek AI.*
 
-![DSH for Android overview](docs/launch-banner.png)
+<p align="center"><img src="docs/hero.png" alt="DSH for Android: pinned agents, a question card and a chat with markdown and code"></p>
 
 > **Try it in 10 seconds:** Download the [latest APK (2.5 MB)](https://github.com/bekov001/dsh-android/releases/latest) and tap **"Try the demo"** on the first screen — no DSH host needed to explore the UI.
 
 <details>
-<summary>Individual screenshots (built-in demo data)</summary>
+<summary>More screenshots (built-in demo data)</summary>
 <p>
   <img src="docs/screenshots/home.png" width="24%" alt="Home list of pinned chats">
   <img src="docs/screenshots/chat.png" width="24%" alt="Chat with markdown and code">
   <img src="docs/screenshots/chat-tools.png" width="24%" alt="Chat with tool calls">
-  <img src="docs/screenshots/picker.png" width="24%" alt="Picking a session from a folder">
+  <img src="docs/screenshots/question.png" width="24%" alt="An agent question as a card">
+</p>
+<p>
+  <img src="docs/screenshots/agent-mode.png" width="24%" alt="Agent mode switch in the chat menu">
+  <img src="docs/screenshots/picker.png" width="24%" alt="Naming a pinned chat and picking its face">
+  <img src="docs/screenshots/settings.png" width="24%" alt="Settings with theme and accent colour">
 </p>
 </details>
 
@@ -42,7 +47,9 @@ A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/de
 - **Native chat.** Pure Kotlin and Jetpack Compose, zero WebView. Markdown, code blocks, collapsed reasoning, tool calls as compact rows, and history paging.
 - **Live streaming.** Replies stream in as the model writes them, with a stop button right in the composer.
 - **Question cards.** When an agent asks you something, the options show as a card above the composer, like a quiz: tap one, pick several, or type your own answer.
-- **Notifications.** A chat you pinned notifies you when it finishes a reply or asks a question, also while the app is closed. Tap to open that chat. Turn it off from the status menu at the bottom of the list.
+- **Notifications.** A chat you pinned notifies you when it finishes a reply or asks a question, also while the app is closed. Tap to open that chat. Turn it off in Settings.
+- **Agent mode.** Turn it on for a chat from its menu. That chat stops notifying you after every reply and speaks up only when the agent pings you or asks something. Give it a job like “check the build every 10 minutes and ping me when it is green”. Needs the small host plugin in [`host/dsh-ping`](host/dsh-ping) and, for timers, DSH Schedule.
+- **Faces and colours.** Each pinned chat gets a random face; tap the face while naming it for another. Settings has the theme and an accent colour for buttons and links.
 - **Attachments.** `+` adds files or gallery photos, and pasting an image or a file into the message field attaches it too. Images reach the model as images; other files are uploaded to the host.
 - **Pair once.** Paste or scan the pairing link from DSH Remote access. The device credential is encrypted at rest with an Android Keystore key.
 - **Demo mode.** "Try the demo" on the first screen runs the full UI on built-in sample data so you can inspect it before pairing.
@@ -112,6 +119,8 @@ Planned next:
 
 - [x] Question cards
 - [ ] Answering tool approvals on the phone
+- [x] Agent mode with pings (`host/dsh-ping`)
+- [x] Settings: theme, accent colour, notifications
 - [x] Image and file attachments
 - [ ] Image previews in the transcript
 - [ ] Stock `dsh web` / `@deepseek-ai/dsh-client-remote-connection` and `@linxin666/dsh-remote-bridge` protocol support

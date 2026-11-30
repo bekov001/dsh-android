@@ -1,0 +1,124 @@
+<!doctype html>
+<!--
+  Source of docs/hero.png, the README banner. Screens come from the in-app demo.
+  Render (2x, transparent corners):
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
+    --force-device-scale-factor=2 --default-background-color=00000000 --window-size=1200,800 \
+    --screenshot=docs/hero.png docs/hero.html
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; background: transparent; }
+  .canvas {
+    position: relative;
+    width: 1200px;
+    height: 800px;
+    overflow: hidden;
+    border-radius: 28px;
+    background:
+      radial-gradient(120% 80% at 50% 0%, rgba(255, 255, 255, 0.06), transparent 60%),
+      #08080a;
+  }
+  .grid {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1.3px);
+    background-size: 22px 22px;
+    -webkit-mask-image: radial-gradient(70% 70% at 50% 45%, #000 20%, transparent 75%);
+  }
+  .glow {
+    position: absolute;
+    width: 420px;
+    height: 640px;
+    margin-left: -210px;
+    border-radius: 50%;
+    filter: blur(90px);
+    opacity: 0.5;
+  }
+  .row {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 52px;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 46px;
+  }
+  .phone {
+    position: relative;
+    width: 300px;
+    padding: 8px;
+    border-radius: 46px;
+    background: linear-gradient(150deg, #4a4a52 0%, #1d1d22 22%, #121215 60%, #26262c 100%);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+      inset 0 0 0 3px #0a0a0c,
+      0 50px 90px -30px rgba(0, 0, 0, 0.9),
+      0 24px 40px -18px rgba(0, 0, 0, 0.7);
+  }
+  .phone.side { margin-top: 44px; }
+  .screen {
+    position: relative;
+    width: 300px;
+    height: 652px;
+    overflow: hidden;
+    border-radius: 38px;
+    background: #000;
+  }
+  .screen img {
+    position: absolute;
+    top: 13px;
+    left: 9px;
+    width: 282px;
+  }
+  /* Punch-hole camera, centred in the empty middle of the status bar. */
+  .phone::after {
+    content: "";
+    position: absolute;
+    top: 24px;
+    left: 50%;
+    width: 11px;
+    height: 11px;
+    margin-left: -5.5px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #2b2f3a 0 25%, #050506 60%);
+    box-shadow: 0 0 0 1.5px #151518;
+  }
+  /* Power and volume keys. */
+  .keys {
+    position: absolute;
+    right: -3px;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: linear-gradient(90deg, #1a1a1e, #3a3a42);
+  }
+  .keys.power { top: 150px; height: 46px; }
+  .keys.volume { top: 220px; height: 92px; }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <div class="glow" style="left: 254px; top: 140px; background: #8b5cf6;"></div>
+  <div class="glow" style="left: 600px; top: 60px; background: #14b8a6; opacity: 0.55;"></div>
+  <div class="glow" style="left: 946px; top: 140px; background: #3b82f6;"></div>
+  <div class="grid"></div>
+  <div class="row">
+    <div class="phone side">
+      <div class="screen"><img src="screenshots/home.png" alt=""></div>
+      <span class="keys power"></span><span class="keys volume"></span>
+    </div>
+    <div class="phone">
+      <div class="screen"><img src="screenshots/question.png" alt=""></div>
+      <span class="keys power"></span><span class="keys volume"></span>
+    </div>
+    <div class="phone side">
+      <div class="screen"><img src="screenshots/chat.png" alt=""></div>
+      <span class="keys power"></span><span class="keys volume"></span>
+    </div>
+  </div>
+</div>
+</body>
+</html>

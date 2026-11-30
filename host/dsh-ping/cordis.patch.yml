@@ -1,0 +1,4 @@
+# notify_user tool and the `pings` session projection the Android client listens to.
+- insert:
+    - id: ping
+      name: dsh-ping

@@ -196,6 +196,12 @@ class Transcript {
         var turnOpen = false
         fun tool(callId: String, name: String, arguments: String?) {
             if (callId in tools) return
+            if (name == "notify_user") {
+                // dsh-ping: show what the agent sent to the phone, not a tool row.
+                tools[callId] = -1
+                items += ChatItem.Notice("ping:$callId", "Pinged you: ${toolDetail(arguments)}")
+                return
+            }
             tools[callId] = items.size
             items += ChatItem.Tool("tool:$callId", name, toolDetail(arguments), ToolState.Running)
         }
@@ -223,7 +229,7 @@ class Transcript {
                 "tool/call" -> tool(data["callId"].str() ?: "$seq", data["name"].str().orEmpty(), data["arguments"].str())
                 "tool/result" -> {
                     val message = data["message"].obj() ?: continue
-                    val at = tools[message["toolCallId"].str()] ?: continue
+                    val at = tools[message["toolCallId"].str()]?.takeIf { it >= 0 } ?: continue
                     val failed = message["isError"].bool() == true
                     items[at] = (items[at] as ChatItem.Tool).copy(state = if (failed) ToolState.Failed else ToolState.Done)
                 }

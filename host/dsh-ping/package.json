@@ -1,0 +1,21 @@
+{
+  "name": "dsh-ping",
+  "version": "0.1.0",
+  "private": true,
+  "description": "notify_user tool: an agent pings the user's phone, and a pings projection carries the ping to clients",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" }
+  },
+  "files": ["lib", "cordis.patch.yml", "README.md"],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "MIT"
+}

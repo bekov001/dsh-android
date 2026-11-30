@@ -13,12 +13,14 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.dsh.mobile.data.Agent
 import app.dsh.mobile.data.HostEvent
+import app.dsh.mobile.data.plainText
 
 /** Notification channels and the notifications the app posts. */
 object Notifier {
     const val CONNECTION = "connection"
     const val REPLIES = "replies"
     const val QUESTIONS = "questions"
+    const val PINGS = "pings"
     const val CONNECTION_ID = 1
     const val EXTRA_SESSION = "app.dsh.mobile.session"
 
@@ -35,6 +37,9 @@ object Notifier {
                 },
                 NotificationChannel(QUESTIONS, "Questions", NotificationManager.IMPORTANCE_HIGH).apply {
                     description = "A chat asks you something and waits"
+                },
+                NotificationChannel(PINGS, "Pings", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "An agent pings you on purpose: something it watched for happened"
                 },
             ),
         )
@@ -59,20 +64,14 @@ object Notifier {
         .setSilent(true)
         .build()
 
-    /** A reply preview as plain text: notifications do not render markdown. */
-    fun plain(markdown: String): String = markdown
-        .replace(Regex("(?m)^\\s{0,3}(#{1,6}|>|[-*+]|\\d+[.)])\\s+"), "")
-        .replace(Regex("\\*\\*|__|`"), "")
-        .replace(Regex("\\[([^\\]]+)]\\([^)]*\\)"), "$1")
-        .replace(Regex("\\s+"), " ")
-        .trim()
-
     fun post(context: Context, agent: Agent, event: HostEvent) {
         if (!allowed(context)) return
         val (channel, text) = when (event) {
-            is HostEvent.TurnFinished -> REPLIES to plain(event.preview)
+            is HostEvent.TurnFinished -> REPLIES to plainText(event.preview)
             is HostEvent.QuestionAsked -> QUESTIONS to event.question.ifBlank { "Waiting for your answer" }
+            is HostEvent.Pinged -> PINGS to event.message
         }
+        val urgent = event !is HostEvent.TurnFinished
         val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(if (event is HostEvent.QuestionAsked) "${agent.name} asks" else agent.name)
@@ -81,11 +80,19 @@ object Notifier {
             .setContentIntent(openChat(context, agent.sessionId))
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setPriority(if (event is HostEvent.QuestionAsked) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(if (urgent) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .build()
         @Suppress("MissingPermission")
-        NotificationManagerCompat.from(context).notify(agent.sessionId.hashCode(), notification)
+        NotificationManagerCompat.from(context).notify(idOf(agent.sessionId, event is HostEvent.Pinged), notification)
     }
 
-    fun clear(context: Context, sessionId: String) = NotificationManagerCompat.from(context).cancel(sessionId.hashCode())
+    /** One slot per chat for replies and questions, a second for pings. */
+    private fun idOf(sessionId: String, ping: Boolean) = sessionId.hashCode() * 2 + if (ping) 1 else 0
+
+    fun clear(context: Context, sessionId: String) {
+        NotificationManagerCompat.from(context).apply {
+            cancel(idOf(sessionId, false))
+            cancel(idOf(sessionId, true))
+        }
+    }
 }

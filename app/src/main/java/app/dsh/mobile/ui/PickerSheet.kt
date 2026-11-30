@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import app.dsh.mobile.data.Folder
 import app.dsh.mobile.data.SessionInfo
 import java.text.DateFormat
+import kotlin.random.Random
 import java.util.Date
 
 /**
@@ -69,7 +71,7 @@ fun PickerSheet(
     pinned: Set<String>,
     error: String?,
     onDismiss: () -> Unit,
-    onPin: (SessionInfo, folderName: String, name: String, color: Int) -> Unit,
+    onPin: (SessionInfo, folderName: String, name: String, color: Int, face: Int) -> Unit,
 ) {
     var folder by remember { mutableStateOf<Folder?>(null) }
     var session by remember { mutableStateOf<SessionInfo?>(null) }
@@ -95,8 +97,8 @@ fun PickerSheet(
                 },
             )
             when {
-                picked != null && inFolder != null -> NameStep(picked) { name, color ->
-                    onPin(picked, inFolder.name, name, color)
+                picked != null && inFolder != null -> NameStep(picked) { name, color, face ->
+                    onPin(picked, inFolder.name, name, color, face)
                     onDismiss()
                 }
                 inFolder != null -> LazyColumn {
@@ -162,14 +164,19 @@ private fun SessionRow(session: SessionInfo, already: Boolean, onClick: () -> Un
 }
 
 @Composable
-private fun NameStep(session: SessionInfo, onDone: (String, Int) -> Unit) {
+private fun NameStep(session: SessionInfo, onDone: (String, Int, Int) -> Unit) {
     var name by remember { mutableStateOf("") }
-    var color by remember { mutableIntStateOf(session.id.hashCode().mod(Ink.Avatars.size)) }
+    // A fresh random face and colour each time; the dice rolls the face again.
+    var color by remember { mutableIntStateOf(Random.nextInt(Ink.Avatars.size)) }
+    var face by remember { mutableIntStateOf(Faces.random()) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Column(Modifier.padding(horizontal = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(color, size = 56.dp)
+            Box(
+                Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).clickable(onClickLabel = "Another face") { face = Faces.random() },
+                contentAlignment = Alignment.Center,
+            ) { Avatar(color, face, size = 56.dp) }
             Spacer(Modifier.width(16.dp))
             Box(Modifier.weight(1f).border(1.dp, Ink.Line, RoundedCornerShape(16.dp)).padding(16.dp)) {
                 if (name.isEmpty()) Text(session.title, color = Ink.Faint, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -180,7 +187,7 @@ private fun NameStep(session: SessionInfo, onDone: (String, Int) -> Unit) {
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = Ink.Text),
                     cursorBrush = SolidColor(Ink.Text),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onDone(name, color) }),
+                    keyboardActions = KeyboardActions(onDone = { onDone(name, color, face) }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
             }
@@ -192,14 +199,23 @@ private fun NameStep(session: SessionInfo, onDone: (String, Int) -> Unit) {
                     Modifier.size(36.dp).clip(CircleShape).clickable(onClickLabel = "Colour ${index + 1}") { color = index }
                         .then(if (index == color) Modifier.border(2.dp, Ink.Text, CircleShape) else Modifier),
                     contentAlignment = Alignment.Center,
-                ) { Avatar(index, size = 24.dp) }
+                ) { Avatar(index, face, size = 24.dp) }
             }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Another face") { face = Faces.random() }.padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Casino, null, tint = Ink.Muted, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Another face", color = Ink.Muted, style = MaterialTheme.typography.bodyMedium)
         }
         Spacer(Modifier.height(24.dp))
         Button(
-            onClick = { onDone(name, color) },
+            onClick = { onDone(name, color, face) },
             shape = RoundedCornerShape(28.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Ink.Text, contentColor = Ink.Bg),
+            colors = ButtonDefaults.buttonColors(containerColor = Ink.Action, contentColor = Ink.OnAction),
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) { Text("Add to list", style = MaterialTheme.typography.titleMedium) }
     }

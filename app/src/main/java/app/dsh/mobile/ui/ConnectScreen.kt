@@ -41,7 +41,7 @@ fun ConnectScreen(connecting: Boolean, error: String?, onConnect: (String) -> Un
         Modifier.fillMaxSize().background(Ink.Bg).systemBarsPadding().imePadding().padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Avatar(color = 0, size = 56.dp)
+        Avatar(color = 0, face = 7, size = 56.dp)
         Spacer(Modifier.height(24.dp))
         Text("Connect to your DSH", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(8.dp))
@@ -75,7 +75,7 @@ fun ConnectScreen(connecting: Boolean, error: String?, onConnect: (String) -> Un
             onClick = { onConnect(url) },
             enabled = url.isNotBlank() && !connecting,
             shape = RoundedCornerShape(28.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Ink.Text, contentColor = Ink.Bg, disabledContainerColor = Ink.Raised, disabledContentColor = Ink.Faint),
+            colors = ButtonDefaults.buttonColors(containerColor = Ink.Action, contentColor = Ink.OnAction, disabledContainerColor = Ink.Raised, disabledContentColor = Ink.Faint),
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
             if (connecting) CircularProgressIndicator(Modifier.height(20.dp).padding(end = 0.dp), color = Ink.Muted, strokeWidth = 2.dp)

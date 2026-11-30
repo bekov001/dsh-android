@@ -12,7 +12,7 @@
 
 *非官方社区开源项目，与 DeepSeek 官方无隶属或背书关系。*
 
-![DSH for Android 界面预览](docs/launch-banner.png)
+<p align="center"><img src="docs/hero.png" alt="DSH for Android 界面预览"></p>
 
 > **10 秒体验：** 直接下载 [最新 APK（仅 2.5 MB）](https://github.com/bekov001/dsh-android/releases/latest)，在首屏点击 **"Try the demo"**，无需配置 DSH 即可完整体验界面与交互。
 
