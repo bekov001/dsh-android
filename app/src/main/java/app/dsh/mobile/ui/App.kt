@@ -101,6 +101,8 @@ fun App(model: AppViewModel = viewModel()) {
                     models = state.models,
                     onModels = model::loadModels,
                     onSelectModel = model::selectModel,
+                    voice = state.voice,
+                    onTranscribe = model::transcribe,
                 )
             }
         }

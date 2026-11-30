@@ -17,6 +17,7 @@ import app.dsh.mobile.data.QuestionAnswer
 import app.dsh.mobile.data.DshApi
 import app.dsh.mobile.data.Folder
 import app.dsh.mobile.data.SessionInfo
+import app.dsh.mobile.data.Transcription
 import app.dsh.mobile.data.previewOf
 import app.dsh.mobile.data.wire.UnpairedException
 import app.dsh.mobile.ui.Accent
@@ -50,6 +51,8 @@ data class UiState(
     val notifications: Boolean = false,
     /** The host's model list, for the chat header and the model sheet; null until first loaded. */
     val models: ModelCatalog? = null,
+    /** The host runs dsh-voice, so the composer offers dictation. */
+    val voice: Boolean = false,
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -111,8 +114,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (real.paired) {
             ui.update { it.copy(screen = Screen.Home) }
             loadFolders()
+            checkVoice()
         }
     }
+
+    /** Ask the host quietly whether it runs dsh-voice. */
+    private fun checkVoice() {
+        val from = api
+        viewModelScope.launch {
+            val on = from.voiceAvailable()
+            if (api === from) ui.update { it.copy(voice = on) }
+        }
+    }
+
+    /** One dictation take as text, or null after showing why it failed. */
+    suspend fun transcribe(audio: ByteArray, mimeType: String): Transcription? =
+        runCatching { api.transcribe(audio, mimeType) }.onFailure(::fail).getOrNull()
 
     fun connect(url: String) {
         ui.update { it.copy(connecting = true, error = null) }
@@ -121,8 +138,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess {
                     host.value = real
                     dsh.syncWatch()
-                    ui.update { it.copy(connecting = false, screen = Screen.Home, demo = false, models = null) }
+                    ui.update { it.copy(connecting = false, screen = Screen.Home, demo = false, models = null, voice = false) }
                     loadFolders()
+                    checkVoice()
                 }
                 .onFailure { e -> ui.update { it.copy(connecting = false, error = e.readable()) } }
         }
@@ -145,6 +163,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         host.value = demo
         ui.value = UiState(screen = Screen.Home, demo = true)
         loadFolders()
+        checkVoice()
     }
 
     /** Leave the demo, or forget the host. The pinned list stays: its sessions are still there after pairing again. */
@@ -154,7 +173,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (host.value === real) real.disconnect() else host.value = real
         dsh.syncWatch()
         ui.value = UiState(screen = if (real.paired) Screen.Home else Screen.Connect)
-        if (real.paired) loadFolders()
+        if (real.paired) {
+            loadFolders()
+            checkVoice()
+        }
     }
 
     fun loadEarlier() {
@@ -216,6 +238,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         dsh.openChat = sessionId
         Notifier.clear(dsh, sessionId)
         loadModels()
+        // The plugin may have been installed since the last check.
+        if (!ui.value.voice) checkVoice()
         following = viewModelScope.launch {
             launch { api.questions(sessionId).collect { asked -> ui.update { it.copy(questions = asked) } } }
             // Keeps the shared control stream open while a chat is on screen, so new questions show up.
