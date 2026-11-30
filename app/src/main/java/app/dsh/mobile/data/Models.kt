@@ -61,7 +61,12 @@ sealed interface ChatItem {
 
 enum class ToolState { Running, Done, Failed }
 
-/** What the host reports about one session while it is followed. */
-data class ChatSnapshot(val items: List<ChatItem>, val running: Boolean, val hasEarlier: Boolean = false)
+/** What the host reports about one session while it is followed; [model] is where its next request goes. */
+data class ChatSnapshot(
+    val items: List<ChatItem>,
+    val running: Boolean,
+    val hasEarlier: Boolean = false,
+    val model: ModelSelection? = null,
+)
 
 enum class Link { Offline, Connecting, Online }

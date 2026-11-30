@@ -10,6 +10,8 @@ import app.dsh.mobile.data.ChatItem
 import app.dsh.mobile.data.ChatSnapshot
 import app.dsh.mobile.data.DemoApi
 import app.dsh.mobile.data.Link
+import app.dsh.mobile.data.ModelCatalog
+import app.dsh.mobile.data.ModelSelection
 import app.dsh.mobile.data.PendingQuestion
 import app.dsh.mobile.data.QuestionAnswer
 import app.dsh.mobile.data.DshApi
@@ -46,6 +48,8 @@ data class UiState(
     val questions: List<PendingQuestion> = emptyList(),
     val demo: Boolean = false,
     val notifications: Boolean = false,
+    /** The host's model list, for the chat header and the model sheet; null until first loaded. */
+    val models: ModelCatalog? = null,
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -117,7 +121,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess {
                     host.value = real
                     dsh.syncWatch()
-                    ui.update { it.copy(connecting = false, screen = Screen.Home, demo = false) }
+                    ui.update { it.copy(connecting = false, screen = Screen.Home, demo = false, models = null) }
                     loadFolders()
                 }
                 .onFailure { e -> ui.update { it.copy(connecting = false, error = e.readable()) } }
@@ -211,6 +215,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         store.update(sessionId) { it.copy(unread = false) }
         dsh.openChat = sessionId
         Notifier.clear(dsh, sessionId)
+        loadModels()
         following = viewModelScope.launch {
             launch { api.questions(sessionId).collect { asked -> ui.update { it.copy(questions = asked) } } }
             // Keeps the shared control stream open while a chat is on screen, so new questions show up.
@@ -258,6 +263,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun answer(callId: String, answers: List<QuestionAnswer>) {
         val chat = ui.value.screen as? Screen.Chat ?: return
         viewModelScope.launch { runCatching { api.answer(chat.sessionId, callId, answers) }.onFailure(::fail) }
+    }
+
+    /** Refresh the model list. The last one stays on screen while the host answers; a failure only leaves it stale. */
+    fun loadModels() {
+        val from = api
+        viewModelScope.launch {
+            runCatching { from.models() }.onSuccess { catalog -> if (api === from) ui.update { it.copy(models = catalog) } }
+        }
+    }
+
+    /** Send the open chat's next requests to [selection]. */
+    fun selectModel(selection: ModelSelection) {
+        val chat = ui.value.screen as? Screen.Chat ?: return
+        viewModelScope.launch {
+            ui.update { it.copy(error = null) }
+            runCatching { api.selectModel(chat.sessionId, selection) }.onFailure(::fail)
+        }
     }
 
     fun stop() {

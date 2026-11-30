@@ -44,4 +44,13 @@ interface DshApi {
 
     /** Answer one pending question call. */
     suspend fun answer(sessionId: String, callId: String, answers: List<QuestionAnswer>)
+
+    /** Every model the host can route to now, grouped by provider. */
+    suspend fun models(): ModelCatalog
+
+    /**
+     * Send this session's next requests to another model. A turn already
+     * running keeps the model it started with. Returns what the host settled on.
+     */
+    suspend fun selectModel(sessionId: String, selection: ModelSelection): ModelSelection
 }

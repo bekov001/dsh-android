@@ -65,6 +65,13 @@ class LiveHostTest {
         }
         println("paging exercised=$paged")
 
+        // The follow snapshot carries the session's model; the catalog names it. Nothing is selected.
+        val catalog = client.models()
+        val model = withTimeout(30_000) { client.follow(candidates.first()).first { it.items.isNotEmpty() } }.model
+        println("catalog providers=${catalog.groups.size} models=${catalog.groups.sumOf { it.models.size }} sessionModel=${model != null} inCatalog=${model?.let { catalog.find(it) != null }}")
+        assertTrue(catalog.groups.isNotEmpty())
+        assertNotNull(model)
+
         // DSH_LIVE_DEEP=1 pages one session all the way back: compacted history carries the replace ranges.
         if (System.getenv("DSH_LIVE_DEEP") == "1") {
             val target = candidates.first()

@@ -81,6 +81,7 @@ class DshClient(
     private val mux = Mux(this.http, ::credential) { open -> state.value = if (open) Link.Online else Link.Offline }
 
     private val transcripts = ConcurrentHashMap<String, Transcript>()
+    private val choices = ConcurrentHashMap<String, ModelFold>()
     private val watch = HostWatch()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> })
 
@@ -182,6 +183,7 @@ class DshClient(
         held = null
         vault.save(null)
         transcripts.clear()
+        choices.clear()
         state.value = Link.Offline
     }
 
@@ -192,6 +194,7 @@ class DshClient(
 
     override fun follow(sessionId: String): Flow<ChatSnapshot> {
         val transcript = transcripts.getOrPut(sessionId) { Transcript() }
+        val choice = choices.getOrPut(sessionId) { ModelFold() }
         val request = buildJsonObject {
             put("request", buildJsonObject {
                 put("address", address(sessionId))
@@ -209,9 +212,14 @@ class DshClient(
                         when (frame["type"].str()) {
                             "snapshot" -> {
                                 transcript.snapshot(frame)
-                                watch.snapshot(sessionId, frame["projections"].obj()?.get("values").obj())
+                                val projections = frame["projections"].obj()?.get("values").obj()
+                                watch.snapshot(sessionId, projections)
+                                choice.snapshot(projections?.get("modelSelection"))
                             }
-                            "event" -> frame["event"].obj()?.let(transcript::event)
+                            "event" -> frame["event"].obj()?.let { event ->
+                                transcript.event(event)
+                                choice.event(event)
+                            }
                             "assistant-stream" -> frame["frame"].obj()?.let(transcript::stream)
                         }
                         send(Unit)
@@ -222,7 +230,7 @@ class DshClient(
                 delay(BACKOFF_MS[attempt.coerceAtMost(BACKOFF_MS.lastIndex)])
                 attempt++
             }
-        }.conflate().map { transcript.render() }
+        }.conflate().map { transcript.render().copy(model = choice.next) }
     }
 
     override suspend fun loadEarlier(sessionId: String) {
@@ -283,6 +291,33 @@ class DshClient(
         }
         return rpc.call("fileUploads/upload", request, UploadValue.serializer())?.receiptId
             ?: throw IOException("The computer did not accept ${file.name}.")
+    }
+
+    override suspend fun models(): ModelCatalog =
+        online { rpc.call("session/modelCatalog", JsonObject(emptyMap()), ModelCatalog.serializer()) } ?: ModelCatalog()
+
+    override suspend fun selectModel(sessionId: String, selection: ModelSelection): ModelSelection {
+        val request = buildJsonObject {
+            put("request", buildJsonObject {
+                put("sessionId", sessionId)
+                put("provider", selection.provider)
+                put("model", selection.model)
+                selection.reasoningEffort?.let { put("reasoningEffort", it) }
+            })
+        }
+        val selected = try {
+            online { rpc.call("session/selectModel", request, SelectedModel.serializer()) }?.selected ?: selection
+        } catch (e: RemoteException) {
+            throw when (e.code) {
+                "session/model-unavailable" -> IOException("That model is not available on the computer right now.")
+                "session/writer-held" -> IOException("Another DSH on the computer holds this chat. Quit the other one and try again.")
+                else -> e
+            }
+        }
+        // The follow stream echoes the choice as a `model/selection` event; show it now.
+        choices[sessionId]?.chose(selected)
+        nudge(sessionId).tryEmit(Unit)
+        return selected
     }
 
     override suspend fun cancel(sessionId: String) {
