@@ -39,7 +39,7 @@
 前往 [Releases](https://github.com/bekov001/dsh-android/releases/latest) 下载 APK 安装，或通过 USB 执行：
 
 ```bash
-adb install -r DSH-0.1.2.apk
+adb install -r DSH-0.2.0.apk
 ```
 
 支持 Android 10 及以上系统。当前预览版使用 debug 密钥签名。
