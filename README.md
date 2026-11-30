@@ -1,69 +1,74 @@
 # DSH for Android
 
-A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH). It pairs with the DSH running on your computer and turns the sessions you pick into a list of named chats, like a messenger full of your own agents.
+English | [简体中文](README.zh-CN.md)
 
-Unofficial community project. Not affiliated with DeepSeek.
+[![Build](https://github.com/bekov001/dsh-android/actions/workflows/build.yml/badge.svg)](https://github.com/bekov001/dsh-android/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/bekov001/dsh-android?label=release)](https://github.com/bekov001/dsh-android/releases/latest)
+[![APK Size](https://img.shields.io/badge/APK-2.5%20MB-2dd4bf)](https://github.com/bekov001/dsh-android/releases/latest)
+[![Kotlin + Compose](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF)](https://developer.android.com/compose)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
+A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH). It pairs with the DSH running on your computer and turns the sessions you pick into a list of named chats — like a messenger full of your own AI agents.
+
+*Unofficial community project. Not affiliated with or endorsed by DeepSeek AI.*
+
+![DSH for Android overview](docs/launch-banner.png)
+
+> **Try it in 10 seconds:** Download the [latest APK (2.5 MB)](https://github.com/bekov001/dsh-android/releases/latest) and tap **"Try the demo"** on the first screen — no DSH host needed to explore the UI.
+
+<details>
+<summary>Individual screenshots (built-in demo data)</summary>
 <p>
   <img src="docs/screenshots/home.png" width="24%" alt="Home list of pinned chats">
   <img src="docs/screenshots/chat.png" width="24%" alt="Chat with markdown and code">
   <img src="docs/screenshots/chat-tools.png" width="24%" alt="Chat with tool calls">
   <img src="docs/screenshots/picker.png" width="24%" alt="Picking a session from a folder">
 </p>
+</details>
 
-The screenshots show the built-in demo data.
+## Why another mobile client?
+
+| | **DSH for Android** | Mobile Web UI / WebView | On-device Linux / proot |
+|---|---|---|---|
+| **UI Architecture** | Pure Kotlin + Jetpack Compose (no WebView) | Browser / WebView wrapper | Bundled Ubuntu + Node + WebView |
+| **APK Size** | **2.5 MB** | 10–40 MB (or 7+ MB web bundle) | 500 MB – 1 GB+ |
+| **Mental Model** | Messenger: pin only the sessions you use as named chats | Desktop IDE layout squeezed onto a phone | Full local environment on phone |
+| **Android IME & Scrolling** | Native Compose keyboard & smooth scrolling | Frequent IME / viewport quirks | Same as WebView |
+| **Telemetry / Relay** | Direct to your paired host, zero analytics | Depends on wrapper | Local |
 
 ## What it does
 
-- **Your own chat list.** Tap `+`, pick a folder, pick one of its sessions, give it a name and a colour. Only the sessions you pinned show up.
-- **Native chat.** Kotlin and Jetpack Compose, no WebView. Markdown, code blocks, collapsed reasoning, tool calls as compact rows, history paging.
-- **Live.** Replies stream in as the model writes them. Stop a running turn from the composer.
-- **Pair once.** Paste or scan the pairing link from DSH Remote access. The device credential is encrypted with an Android Keystore key.
-- **Demo mode.** "Try the demo" on the first screen runs the whole UI on made-up data, no DSH needed.
+- **Your own chat list.** Tap `+`, pick a folder, pick one of its sessions, give it a name and a colour. Only the sessions you pinned show up — e.g. *Executive Assistant*, *Researcher*, *Finance* instead of a deep tree of session titles.
+- **Native chat.** Pure Kotlin and Jetpack Compose, zero WebView. Markdown, code blocks, collapsed reasoning, tool calls as compact rows, and history paging.
+- **Live streaming.** Replies stream in as the model writes them, with a stop button right in the composer.
+- **Pair once.** Paste or scan the pairing link from DSH Remote access. The device credential is encrypted at rest with an Android Keystore key.
+- **Demo mode.** "Try the demo" on the first screen runs the full UI on built-in sample data so you can inspect it before pairing.
 
 ## Install
 
-Download the APK from [Releases](../../releases) and install it, or with a phone on USB:
+Download the APK from [Releases](https://github.com/bekov001/dsh-android/releases/latest) and install it, or via USB:
 
 ```bash
 adb install -r DSH-0.1.2.apk
 ```
 
-Release APKs are signed with a debug key. Android 10 or newer.
+Requires Android 10 or newer. Current preview APKs are signed with a debug key.
 
 ## Connect
 
-1. On your computer open DSH, then **Remote access** (the phone icon next to Settings). It needs the `@linxin666/dsh-remote-web-ui` plugin.
-2. Copy the pairing link. It is valid for 10 minutes.
+1. On your computer open DSH, then **Remote access** (the phone icon next to Settings). Currently connects via the `@linxin666/dsh-remote-web-ui` plugin.
+2. Copy the pairing link (valid for 10 minutes).
 3. Paste it into the app and tap **Connect**, or scan the QR code and open the link with DSH.
 
-The app then reaches your computer through the same tunnel or LAN address the link points at.
-
-## Build
-
-Needs JDK 17 to 21 and the Android SDK (platform 36).
-
-```bash
-./gradlew :app:assembleRelease
-```
-
-```bash
-./gradlew :app:testDebugUnitTest
-```
-
-There is an opt-in read-only test that runs the real client against a DSH on the same machine. It never sends a prompt:
-
-```bash
-DSH_LIVE=1 ./gradlew :app:testDebugUnitTest --tests '*LiveHostTest*'
-```
+The app talks directly to your computer through the same tunnel or LAN address the link points at.
 
 ## How it talks to DSH
 
-The app speaks the same wire protocol as the DSH web client:
+The app speaks the same wire protocol as the DSH remote web client:
 
 | | |
 |---|---|
-| Pairing | `POST <base>/api/pair/accept` with the token from the link, answers a device id |
+| Pairing | `POST <base>/api/pair/accept` with the token from the link, returns a device id |
 | Calls | `POST <base>/remote/api/<endpoint>` with a `client-request` envelope |
 | Streams | one WebSocket at `<base>/remote/api/remote.mux`, many logical streams |
 | Auth | header `x-dsh-remote-device: <device id>` on every request |
@@ -72,30 +77,46 @@ Endpoints used: `session/list`, `session/follow`, `session/page`, `session/promp
 
 Code map:
 
-- `data/wire/`: credential, unary RPC, stream multiplexer
-- `data/Transcript.kt`: folds follow frames and history pages into chat items
-- `data/DshClient.kt`: the host API the UI uses
-- `ui/`: Compose screens
+- `data/wire/` — encrypted credential storage, unary RPC, WebSocket stream multiplexer
+- `data/Transcript.kt` — folds live follow frames and history pages into chat items
+- `data/DshClient.kt` — host API consumed by the UI
+- `ui/` — Jetpack Compose screens
 
-The app does not open the `$events` stream. A client that holds it has to answer every tool approval request, and one that does not would stall approvals for all other clients.
+The app intentionally does not open the `$events` stream yet. A client that holds it must answer every tool approval request; holding it without approval UI would stall approvals for all other clients.
 
-## Status
+## Build
 
-Verified against a live DSH 0.2.0-rc.2: loopback login, session list, history, paging, and the full UI flow on an emulator.
+Needs JDK 17 to 21 and the Android SDK (platform 36).
 
-Not yet verified on a real device: pairing through the tunnel, sending a prompt, live streaming frames. They are implemented from the protocol as read from the DSH client code. Reports welcome.
+```bash
+./gradlew :app:assembleRelease
+./gradlew :app:testDebugUnitTest
+```
 
-Not there yet:
+Opt-in read-only integration test against a local DSH host (never sends a prompt):
 
-- approval and question cards
-- image and file attachments (shown as placeholders)
-- voice input
-- creating, renaming and archiving sessions on the host
-- notifications for finished turns
+```bash
+DSH_LIVE=1 ./gradlew :app:testDebugUnitTest --tests '*LiveHostTest*'
+```
+
+## Status & Roadmap
+
+Verified against a live DSH host (`0.2.0-rc.2`): pairing, session list, history paging, sending prompts, and live streaming frames on Android.
+
+Planned next:
+
+- [ ] Tool approval & question cards
+- [ ] Image and file attachments (in progress)
+- [ ] Stock `dsh web` / `@deepseek-ai/dsh-client-remote-connection` and `@linxin666/dsh-remote-bridge` protocol support
+- [ ] Notifications when a turn finishes
+- [ ] Voice input
+- [ ] Creating, renaming and archiving sessions on the host
+
+Bug reports, protocol notes, and PRs are welcome!
 
 ## Privacy
 
-The app talks only to the DSH host you pair it with. No analytics, no third-party services. The pinned list is stored in app-private preferences, the device credential is encrypted at rest, and backups are disabled.
+The app talks only to the DSH host you pair it with. No analytics, no telemetry, no third-party servers. The pinned chat list lives in app-private preferences, the device credential is encrypted with Android Keystore, and cloud backups are disabled.
 
 ## License
 
