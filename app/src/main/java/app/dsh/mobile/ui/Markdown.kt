@@ -99,15 +99,15 @@ private val INLINE = Regex(
 )
 
 /** Inline markdown as styled text: code, bold, italic, links and bare URLs. */
-fun inlineMarkdown(text: String): AnnotatedString = buildAnnotatedString {
-    val link = TextLinkStyles(SpanStyle(color = Ink.Accent, textDecoration = TextDecoration.None))
+fun inlineMarkdown(text: String, palette: Palette = Palette.Dark): AnnotatedString = buildAnnotatedString {
+    val link = TextLinkStyles(SpanStyle(color = palette.accent, textDecoration = TextDecoration.None))
     var at = 0
     for (match in INLINE.findAll(text)) {
         append(text, at, match.range.first)
         val (code, bold, italic, label, href, bare) = match.destructured
         when {
-            code.isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = Ink.Raised, fontSize = 14.sp)) { append(code) }
-            bold.isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(inlineMarkdown(bold)) }
+            code.isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = palette.raised, fontSize = 14.sp)) { append(code) }
+            bold.isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(inlineMarkdown(bold, palette)) }
             italic.isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(italic) }
             href.isNotEmpty() -> withLink(LinkAnnotation.Url(href, link)) { append(label) }
             else -> withLink(LinkAnnotation.Url(bare, link)) { append(bare) }
@@ -120,12 +120,13 @@ fun inlineMarkdown(text: String): AnnotatedString = buildAnnotatedString {
 @Composable
 fun MarkdownText(source: String, modifier: Modifier = Modifier) {
     val blocks = remember(source) { parseMarkdown(source) }
+    val palette = LocalPalette.current
     SelectionContainer(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             for (block in blocks) when (block) {
-                is Block.Paragraph -> Text(inlineMarkdown(block.text), style = MaterialTheme.typography.bodyLarge)
+                is Block.Paragraph -> Text(inlineMarkdown(block.text, palette), style = MaterialTheme.typography.bodyLarge)
                 is Block.Heading -> Text(
-                    inlineMarkdown(block.text),
+                    inlineMarkdown(block.text, palette),
                     style = if (block.level <= 2) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(top = 4.dp),
                 )
@@ -144,10 +145,10 @@ fun MarkdownText(source: String, modifier: Modifier = Modifier) {
                 )
                 is Block.Bullet -> Row(Modifier.padding(start = (block.depth * 16).dp)) {
                     Text(block.marker, color = Ink.Muted, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.width(24.dp))
-                    Text(inlineMarkdown(block.text), style = MaterialTheme.typography.bodyLarge)
+                    Text(inlineMarkdown(block.text, palette), style = MaterialTheme.typography.bodyLarge)
                 }
                 is Block.Quote -> Text(
-                    inlineMarkdown(block.text),
+                    inlineMarkdown(block.text, palette),
                     color = Ink.Muted,
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.padding(start = 12.dp),

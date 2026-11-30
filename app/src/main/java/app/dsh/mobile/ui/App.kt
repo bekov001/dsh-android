@@ -38,13 +38,16 @@ fun App(model: AppViewModel = viewModel()) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
-    DshTheme {
+    val theme by model.themeMode.collectAsStateWithLifecycle()
+    DshTheme(theme) {
         when (val screen = state.screen) {
             Screen.Connect -> ConnectScreen(state.connecting, state.error, model::connect, model::tryDemo)
             Screen.Home -> HomeScreen(
                 agents = agents,
                 link = link,
                 demo = state.demo,
+                theme = theme,
+                onTheme = model::setTheme,
                 onOpen = { model.open(it.sessionId) },
                 onAdd = { picking = true },
                 onRename = { renaming = it },

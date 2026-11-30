@@ -13,6 +13,7 @@ import app.dsh.mobile.data.DshApi
 import app.dsh.mobile.data.Folder
 import app.dsh.mobile.data.SessionInfo
 import app.dsh.mobile.data.wire.UnpairedException
+import app.dsh.mobile.ui.ThemeMode
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
@@ -59,6 +60,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val ui = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = ui
+
+    private val prefs = app.getSharedPreferences("dsh", android.content.Context.MODE_PRIVATE)
+    private val theme = MutableStateFlow(
+        runCatching { ThemeMode.valueOf(prefs.getString("theme", null) ?: "") }.getOrDefault(ThemeMode.System),
+    )
+    val themeMode: StateFlow<ThemeMode> = theme
+
+    fun setTheme(mode: ThemeMode) {
+        theme.value = mode
+        prefs.edit().putString("theme", mode.name).apply()
+    }
 
     private var following: Job? = null
 
