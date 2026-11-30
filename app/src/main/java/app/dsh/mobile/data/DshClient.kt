@@ -74,6 +74,7 @@ class DshClient(
     private val state = MutableStateFlow(if (held != null) Link.Connecting else Link.Offline)
     override val link: StateFlow<Link> = state
     override val paired: Boolean get() = held != null
+    override val hostLabel: String? get() = held?.base?.substringAfter("://")
 
     private fun credential() = held ?: throw UnpairedException()
     private val rpc = Rpc(this.http, ::credential)

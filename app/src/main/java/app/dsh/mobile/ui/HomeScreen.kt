@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -51,15 +52,11 @@ fun HomeScreen(
     agents: List<Agent>,
     link: Link,
     demo: Boolean,
-    theme: ThemeMode,
-    onTheme: (ThemeMode) -> Unit,
-    notifications: Boolean,
-    onNotifications: (Boolean) -> Unit,
+    onSettings: () -> Unit,
     onOpen: (Agent) -> Unit,
     onAdd: () -> Unit,
     onRename: (Agent) -> Unit,
     onRemove: (Agent) -> Unit,
-    onDisconnect: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val shown = remember(agents, query) {
@@ -89,6 +86,10 @@ fun HomeScreen(
                 Modifier.padding(start = 4.dp).size(48.dp).clip(CircleShape).clickable(onClickLabel = "Add chat", onClick = onAdd),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Rounded.Add, "Add chat", tint = Ink.Text) }
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Settings", onClick = onSettings),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.Settings, "Settings", tint = Ink.Text) }
         }
         if (agents.isEmpty()) {
             Column(
@@ -107,7 +108,7 @@ fun HomeScreen(
                 }
             }
         }
-        StatusRow(link, demo, theme, onTheme, notifications, onNotifications, onDisconnect)
+        StatusRow(link, demo, onSettings)
     }
 }
 
@@ -120,11 +121,15 @@ private fun AgentRow(agent: Agent, onOpen: () -> Unit, onRename: () -> Unit, onR
             Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = { menu = true }).padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(agent.color)
+            Avatar(agent.color, Faces.of(agent.face, agent.sessionId))
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(agent.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (agent.agentMode) {
+                        Spacer(Modifier.width(6.dp))
+                        AgentBadge()
+                    }
                     if (agent.folderName.isNotEmpty()) {
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -150,44 +155,29 @@ private fun AgentRow(agent: Agent, onOpen: () -> Unit, onRename: () -> Unit, onR
 }
 
 @Composable
-private fun StatusRow(
-    link: Link,
-    demo: Boolean,
-    theme: ThemeMode,
-    onTheme: (ThemeMode) -> Unit,
-    notifications: Boolean,
-    onNotifications: (Boolean) -> Unit,
-    onDisconnect: () -> Unit,
-) {
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        Row(
-            Modifier.fillMaxWidth().clickable { menu = true }.padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val (dot, label) = if (demo) Ink.Accent to "Demo" else when (link) {
-                Link.Online -> Ink.Avatars[0] to "Connected"
-                Link.Connecting -> Ink.Avatars[2] to "Connecting…"
-                Link.Offline -> Ink.Danger to "Offline"
-            }
-            Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
-            Spacer(Modifier.width(10.dp))
-            Text(label, color = Ink.Muted, style = MaterialTheme.typography.bodyMedium)
+private fun StatusRow(link: Link, demo: Boolean, onSettings: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Settings", onClick = onSettings).padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val (dot, label) = if (demo) Ink.Accent to "Demo" else when (link) {
+            Link.Online -> Ink.Avatars[0] to "Connected"
+            Link.Connecting -> Ink.Avatars[2] to "Connecting…"
+            Link.Offline -> Ink.Danger to "Offline"
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Ink.Raised) {
-            for ((mode, label) in listOf(ThemeMode.System to "Theme: system", ThemeMode.Light to "Theme: light", ThemeMode.Dark to "Theme: dark")) {
-                DropdownMenuItem(
-                    text = { Text(label) },
-                    trailingIcon = { if (mode == theme) Icon(Icons.Rounded.Check, "Selected", tint = Ink.Text, modifier = Modifier.size(18.dp)) },
-                    onClick = { menu = false; onTheme(mode) },
-                )
-            }
-            HorizontalDivider(color = Ink.Line)
-            if (!demo) DropdownMenuItem(
-                text = { Text(if (notifications) "Turn off notifications" else "Turn on notifications") },
-                onClick = { menu = false; onNotifications(!notifications) },
-            )
-            DropdownMenuItem(text = { Text(if (demo) "Exit demo" else "Disconnect", color = Ink.Danger) }, onClick = { menu = false; onDisconnect() })
-        }
+        Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+        Spacer(Modifier.width(10.dp))
+        Text(label, color = Ink.Muted, style = MaterialTheme.typography.bodyMedium)
     }
+}
+
+/** Marks a chat in agent mode: it works on its own and speaks up through pings. */
+@Composable
+fun AgentBadge() {
+    Text(
+        "Agent",
+        color = Ink.OnAction,
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Ink.Action).padding(horizontal = 6.dp, vertical = 2.dp),
+    )
 }

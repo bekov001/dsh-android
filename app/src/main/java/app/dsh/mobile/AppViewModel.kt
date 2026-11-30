@@ -16,6 +16,7 @@ import app.dsh.mobile.data.DshApi
 import app.dsh.mobile.data.Folder
 import app.dsh.mobile.data.SessionInfo
 import app.dsh.mobile.data.wire.UnpairedException
+import app.dsh.mobile.ui.Accent
 import app.dsh.mobile.ui.ThemeMode
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -32,6 +33,7 @@ sealed interface Screen {
     data object Connect : Screen
     data object Home : Screen
     data class Chat(val sessionId: String) : Screen
+    data object Settings : Screen
 }
 
 data class UiState(
@@ -77,6 +79,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         theme.value = mode
         prefs.edit().putString("theme", mode.name).apply()
     }
+
+    private val accentChoice = MutableStateFlow(
+        runCatching { Accent.valueOf(prefs.getString("accent", null) ?: "") }.getOrDefault(Accent.Mono),
+    )
+    val accent: StateFlow<Accent> = accentChoice
+
+    fun setAccent(choice: Accent) {
+        accentChoice.value = choice
+        prefs.edit().putString("accent", choice.name).apply()
+    }
+
+    /** The paired computer, or the demo, as the settings screen names it. */
+    val hostLabel: String? get() = api.hostLabel
+
+    fun openSettings() = ui.update { it.copy(screen = Screen.Settings, error = null) }
+
+    fun closeSettings() = ui.update { it.copy(screen = Screen.Home) }
+
+    /** Agent mode for one chat: quiet after replies, notifications only for pings and questions. */
+    fun setAgentMode(sessionId: String, on: Boolean) = store.update(sessionId) { it.copy(agentMode = on) }
 
     private var following: Job? = null
 
@@ -165,12 +187,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun pin(session: SessionInfo, folderName: String, name: String, color: Int) {
+    fun pin(session: SessionInfo, folderName: String, name: String, color: Int, face: Int) {
         store.add(
             Agent(
                 sessionId = session.id,
                 name = name.trim().ifEmpty { session.title },
                 color = color,
+                face = face,
                 folderName = folderName,
                 lastActivity = session.updatedAt,
             ),

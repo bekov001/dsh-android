@@ -58,31 +58,44 @@ fun App(model: AppViewModel = viewModel()) {
     val keyboard = LocalSoftwareKeyboardController.current
 
     val theme by model.themeMode.collectAsStateWithLifecycle()
-    DshTheme(theme) {
+    val accent by model.accent.collectAsStateWithLifecycle()
+    DshTheme(theme, accent) {
         when (val screen = state.screen) {
             Screen.Connect -> ConnectScreen(state.connecting, state.error, model::connect, model::tryDemo)
             Screen.Home -> HomeScreen(
                 agents = agents,
                 link = link,
                 demo = state.demo,
-                notifications = state.notifications,
-                onNotifications = { on ->
-                    if (on && Build.VERSION.SDK_INT >= 33 && !Notifier.allowed(context)) askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    else model.setNotifications(on)
-                },
-                theme = theme,
-                onTheme = model::setTheme,
+                onSettings = model::openSettings,
                 onOpen = { model.open(it.sessionId) },
                 onAdd = { picking = true },
                 onRename = { renaming = it },
                 onRemove = { model.unpin(it.sessionId) },
-                onDisconnect = model::disconnect,
             )
+            Screen.Settings -> {
+                BackHandler(onBack = model::closeSettings)
+                SettingsScreen(
+                    theme = theme,
+                    onTheme = model::setTheme,
+                    accent = accent,
+                    onAccent = model::setAccent,
+                    demo = state.demo,
+                    notifications = state.notifications,
+                    onNotifications = { on ->
+                        if (on && Build.VERSION.SDK_INT >= 33 && !Notifier.allowed(context)) askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        else model.setNotifications(on)
+                    },
+                    host = model.hostLabel,
+                    link = link,
+                    onDisconnect = model::disconnect,
+                    onBack = model::closeSettings,
+                )
+            }
             is Screen.Chat -> {
                 BackHandler(onBack = model::back)
                 val agent = agents.firstOrNull { it.sessionId == screen.sessionId }
                 if (agent == null) LaunchedEffect(Unit) { model.back() }
-                else ChatScreen(agent, state.chat, state.error, model::back, model::send, model::stop, model::loadEarlier, model::report, state.questions, model::answer)
+                else ChatScreen(agent, state.chat, state.error, model::back, model::send, model::stop, model::loadEarlier, model::report, state.questions, model::answer) { on -> model.setAgentMode(agent.sessionId, on) }
             }
         }
         if (picking) {

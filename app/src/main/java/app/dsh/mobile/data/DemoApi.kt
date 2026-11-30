@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.update
 class DemoApi : DshApi {
     override val link: StateFlow<Link> = MutableStateFlow(Link.Online)
     override val paired = false
+    override val hostLabel = "Demo data on this phone"
 
     private val chats = HashMap<String, MutableStateFlow<ChatSnapshot>>()
 
@@ -88,11 +89,11 @@ class DemoApi : DshApi {
     companion object {
         /** What the home list starts with in the demo. */
         fun pinned(now: Long = System.currentTimeMillis()) = listOf(
-            Agent("demo-ea", "Executive Assistant", 0, "assistant", "Done. Three things need you today.", now, unread = false),
-            Agent("demo-research", "Researcher", 2, "research", "Short answer: pgvector, unless you outgrow one node.", now - 7_200_000, unread = true),
-            Agent("demo-content", "Content Strategy", 3, "website", "Outline is ready, intro has two options.", now - 93_600_000),
-            Agent("demo-finance", "Finance", 1, "assistant", "Subscriptions are up 18% on last month.", now - 18_000_000, unread = true),
-            Agent("demo-trip", "Trip Planner", 4, "assistant", "Day 2 is the long one: Sintra by train.", now - 108_000_000),
+            Agent("demo-ea", "Executive Assistant", 0, "assistant", "Done. Three things need you today.", now, unread = false, face = 4),
+            Agent("demo-research", "Researcher", 2, "research", "Short answer: pgvector, unless you outgrow one node.", now - 7_200_000, unread = true, face = 32),
+            Agent("demo-content", "Content Strategy", 3, "website", "Outline is ready, intro has two options.", now - 93_600_000, face = 73),
+            Agent("demo-finance", "Finance", 1, "assistant", "Pinged you: subscriptions are up 18% on last month.", now - 18_000_000, unread = true, face = 2, agentMode = true),
+            Agent("demo-trip", "Trip Planner", 4, "assistant", "Day 2 is the long one: Sintra by train.", now - 108_000_000, face = 48),
         )
 
         private val TRIP_QUESTION = PendingQuestion(

@@ -51,6 +51,8 @@ class WatchService : Service() {
         }
         // The user is looking at this chat: the reply or question is already on screen.
         if (app.foreground && app.openChat == agent.sessionId) return
+        // Agent mode: the chat works on its own and speaks up through pings and questions only.
+        if (agent.agentMode && event is HostEvent.TurnFinished) return
         app.agents.update(agent.sessionId) { it.copy(unread = true) }
         Notifier.post(this, agent, event)
     }

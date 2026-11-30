@@ -16,6 +16,9 @@ import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.mutableStateListOf
@@ -96,15 +99,49 @@ fun ChatScreen(
     onProblem: (String) -> Unit,
     questions: List<PendingQuestion> = emptyList(),
     onAnswer: (String, List<QuestionAnswer>) -> Unit = { _, _ -> },
+    onAgentMode: (Boolean) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize().background(Ink.Bg).systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Back", onClick = onBack), contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Ink.Text)
             }
-            Avatar(agent.color, size = 32.dp)
+            Avatar(agent.color, Faces.of(agent.face, agent.sessionId), size = 32.dp)
             Spacer(Modifier.width(10.dp))
-            Text(agent.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(agent.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (agent.agentMode) {
+                Spacer(Modifier.width(8.dp))
+                AgentBadge()
+            }
+            Spacer(Modifier.weight(1f))
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Chat menu") { menu = true }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.MoreVert, "Chat menu", tint = Ink.Text)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Ink.Raised) {
+                    DropdownMenuItem(
+                        text = {
+                            Column(Modifier.widthIn(max = 260.dp)) {
+                                Text("Agent mode")
+                                Text(
+                                    "Stay quiet after replies. Notify only when the agent pings you or asks something.",
+                                    color = Ink.Muted,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        },
+                        trailingIcon = {
+                            Switch(
+                                checked = agent.agentMode,
+                                onCheckedChange = { menu = false; onAgentMode(it) },
+                                colors = SwitchDefaults.colors(checkedTrackColor = Ink.Action, checkedThumbColor = Ink.OnAction),
+                            )
+                        },
+                        onClick = { menu = false; onAgentMode(!agent.agentMode) },
+                    )
+                }
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
@@ -123,7 +160,7 @@ fun ChatScreen(
         questions.firstOrNull { it.callId !in hidden }?.let { pending ->
             QuestionCard(pending, onAnswer = { onAnswer(pending.callId, it) }, onClose = { hidden = hidden + pending.callId })
         }
-        Composer(placeholder = "Message ${agent.name}", running = chat?.running == true, onSend = onSend, onStop = onStop, onProblem = onProblem)
+        Composer(placeholder = if (agent.agentMode) "Give ${agent.name} a task" else "Message ${agent.name}", running = chat?.running == true, onSend = onSend, onStop = onStop, onProblem = onProblem)
     }
 }
 
@@ -328,7 +365,7 @@ private fun Composer(
             val canSend = draft.text.isNotBlank() || attachments.isNotEmpty()
             val stop = running && !canSend
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(if (canSend || stop) Ink.Text else Ink.Raised)
+                Modifier.size(40.dp).clip(CircleShape).background(if (canSend || stop) Ink.Action else Ink.Raised)
                     .clickable(enabled = canSend || stop, onClickLabel = if (stop) "Stop" else "Send") {
                         if (stop) onStop() else {
                             onSend(draft.text.toString(), attachments.toList())
@@ -341,7 +378,7 @@ private fun Composer(
                 Icon(
                     if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
                     if (stop) "Stop" else "Send",
-                    tint = if (canSend || stop) Ink.Bg else Ink.Faint,
+                    tint = if (canSend || stop) Ink.OnAction else Ink.Faint,
                     modifier = Modifier.size(22.dp),
                 )
             }

@@ -10,6 +10,9 @@ interface DshApi {
     /** Whether a credential from an earlier launch is held. */
     val paired: Boolean
 
+    /** The paired computer's address as the user would recognise it, or null when not paired. */
+    val hostLabel: String?
+
     /** Pair with the host named by a pairing link (or a loopback launch link). Throws with a readable message. */
     suspend fun connect(url: String)
 

@@ -78,4 +78,25 @@ class HostWatchTest {
         transcript.event(json("""{"type":"approval/decided","seq":4,"data":{"id":"a1","outcome":"rejected"}}"""))
         assertEquals("Approval rejected: bash", (transcript.render().items.single() as ChatItem.Notice).text)
     }
+
+    @Test
+    fun `a rising ping count is announced with its message, a baseline is not`() {
+        val watch = HostWatch()
+        watch.baseline(json("""{"projections":{"s1":{"values":{"pings":{"count":2,"last":{"seq":5,"time":1,"message":"old"}}}}}}"""))
+        assertTrue(watch.projection(frame("s1", "pings", "{\"count\":2,\"last\":{\"seq\":5,\"time\":1,\"message\":\"old\"}}")).isEmpty())
+        assertEquals(
+            listOf(HostEvent.Pinged("s1", "Build is green")),
+            watch.projection(frame("s1", "pings", "{\"count\":3,\"last\":{\"seq\":9,\"time\":2,\"message\":\"Build is green\"}}")),
+        )
+        // A session that was not live at baseline and pings for the first time.
+        assertEquals(1, watch.projection(frame("s2", "pings", "{\"count\":1,\"last\":{\"seq\":1,\"time\":1,\"message\":\"hi\"}}")).size)
+    }
+
+    @Test
+    fun `a notify_user call shows as a ping in the transcript`() {
+        val transcript = Transcript()
+        transcript.event(json("""{"type":"tool/call","seq":4,"data":{"callId":"c7","name":"notify_user","arguments":"{\"message\":\"Price dropped to 299\"}"}}"""))
+        transcript.event(json("""{"type":"tool/result","seq":5,"data":{"message":{"toolCallId":"c7","isError":false,"content":[]}}}"""))
+        assertEquals(listOf("Pinged you: Price dropped to 299"), transcript.render().items.map { (it as ChatItem.Notice).text })
+    }
 }

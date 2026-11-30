@@ -29,6 +29,13 @@ data class PendingQuestion(val callId: String, val questions: List<Question>, va
 @Serializable
 data class QuestionAnswer(val id: String, val selected: List<String>, val custom: String? = null)
 
+/** The `pings` projection value from the dsh-ping host plugin. */
+@Serializable
+internal class PingsProjection(val count: Int = 0, val last: Last? = null) {
+    @Serializable
+    class Last(val message: String = "")
+}
+
 /** The `userQuestions` projection value. */
 @Serializable
 internal class QuestionsProjection(val active: List<PendingQuestion> = emptyList())
@@ -39,6 +46,9 @@ sealed interface HostEvent {
 
     /** A turn ended with a reply; `preview` is its start as the host clips it. */
     data class TurnFinished(override val sessionId: String, val preview: String) : HostEvent
+
+    /** The agent called `notify_user` (dsh-ping) to get the user's attention. */
+    data class Pinged(override val sessionId: String, val message: String) : HostEvent
 
     /** The agent asked something and waits for an answer. */
     data class QuestionAsked(override val sessionId: String, val callId: String, val question: String) : HostEvent
