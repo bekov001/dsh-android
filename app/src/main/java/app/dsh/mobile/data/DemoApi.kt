@@ -227,6 +227,11 @@ class DemoApi : DshApi {
                 ChatItem.Assistant(
                     "3",
                     "Subscriptions are up **18%** on last month, everything else is flat.\n\n" +
+                        "| Category | October | November | Change |\n" +
+                        "|---|--:|--:|--:|\n" +
+                        "| Subscriptions | \$212 | \$250 | **+18%** |\n" +
+                        "| Groceries | \$540 | \$536 | −1% |\n" +
+                        "| Transport | \$96 | \$98 | +2% |\n\n" +
                         "- Two annual renewals landed in the same week\n" +
                         "- One trial converted that nobody is using\n\n" +
                         "Cancelling the unused one brings the month back under budget.",

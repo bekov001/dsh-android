@@ -1,6 +1,14 @@
 package app.dsh.mobile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -43,6 +51,7 @@ sealed interface Block {
     data class Bullet(val marker: String, val depth: Int, val text: String) : Block
     data class Quote(val text: String) : Block
     data class Math(val tex: String) : Block
+    data class Table(val header: List<String>, val align: List<CellAlign>, val rows: List<List<String>>) : Block
     data object Rule : Block
 }
 
@@ -50,6 +59,42 @@ private val FENCE = Regex("^\\s*```")
 private val HEADING = Regex("^(#{1,6})\\s+(.*)$")
 private val LIST = Regex("^(\\s*)([-*+]|\\d+[.)])\\s+(.*)$")
 private val RULE = Regex("^\\s*([-*_])(\\s*\\1){2,}\\s*$")
+private val TABLE_RULE = Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
+
+enum class CellAlign { Start, Center, End }
+
+/**
+ * A table row's cells. Pipes inside `code` or escaped as `\\|` belong to the
+ * cell; the outer pipes are optional.
+ */
+fun tableCells(line: String): List<String> {
+    val cells = mutableListOf<String>()
+    val cell = StringBuilder()
+    var code = false
+    var i = 0
+    val row = line.trim()
+    while (i < row.length) {
+        val c = row[i]
+        when {
+            c == '\\' && row.getOrNull(i + 1) == '|' -> { cell.append('|'); i++ }
+            c == '`' -> { code = !code; cell.append(c) }
+            c == '|' && !code -> { cells += cell.toString().trim(); cell.clear() }
+            else -> cell.append(c)
+        }
+        i++
+    }
+    cells += cell.toString().trim()
+    if (row.startsWith("|")) cells.removeAt(0)
+    if (row.endsWith("|") && !row.endsWith("\\|") && cells.isNotEmpty()) cells.removeAt(cells.lastIndex)
+    return cells
+}
+
+private fun isTableStart(lines: List<String>, i: Int): Boolean {
+    val rule = lines.getOrNull(i + 1) ?: return false
+    if ('|' !in lines[i] || !TABLE_RULE.matches(rule) || ('|' !in rule && !rule.contains(':'))) return false
+    return tableCells(lines[i]).size == tableCells(rule).size
+}
+
 private val DISPLAY = mapOf("$$" to "$$", "\\[" to "\\]")
 
 /**
@@ -74,6 +119,25 @@ fun parseMarkdown(source: String): List<Block> {
             while (i < lines.size && !FENCE.containsMatchIn(lines[i])) code.appendLine(lines[i++])
             blocks += Block.Code(code.toString().trimEnd('\n'))
             i++
+            continue
+        }
+        if (isTableStart(lines, i)) {
+            flush()
+            val header = tableCells(line)
+            val align = tableCells(lines[i + 1]).map {
+                when {
+                    it.startsWith(':') && it.endsWith(':') -> CellAlign.Center
+                    it.endsWith(':') -> CellAlign.End
+                    else -> CellAlign.Start
+                }
+            }
+            val rows = mutableListOf<List<String>>()
+            i += 2
+            while (i < lines.size && lines[i].isNotBlank() && '|' in lines[i] && !FENCE.containsMatchIn(lines[i])) {
+                val cells = tableCells(lines[i++])
+                rows += List(header.size) { cells.getOrElse(it) { "" } }
+            }
+            blocks += Block.Table(header, align, rows)
             continue
         }
         val opener = DISPLAY.keys.firstOrNull { line.trimStart().startsWith(it) }
@@ -228,7 +292,87 @@ fun MarkdownText(source: String, modifier: Modifier = Modifier) {
                         .horizontalScroll(rememberScrollState())
                         .padding(vertical = 4.dp),
                 )
+                is Block.Table -> TableBlock(block, palette)
                 Block.Rule -> androidx.compose.material3.HorizontalDivider(color = Ink.Line)
+            }
+        }
+    }
+}
+
+/** Where the grid lines go, found while measuring and used while drawing. */
+private class TableGrid {
+    var columns = IntArray(0)
+    var rows = IntArray(0)
+}
+
+/**
+ * A markdown table as a grid: columns as wide as their widest cell up to a
+ * cap (longer cells wrap), every row as tall as its tallest cell, scrolling
+ * sideways when it is wider than the screen.
+ */
+@Composable
+private fun TableBlock(table: Block.Table, palette: Palette) {
+    val grid = remember { TableGrid() }
+    val line = Ink.Line
+    val head = palette.raised
+    val count = table.header.size
+    val cells = remember(table) {
+        table.header.map { inlineMarkdown(it, palette) to true } +
+            table.rows.flatten().map { inlineMarkdown(it, palette) to false }
+    }
+    Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        Layout(
+            content = {
+                cells.forEachIndexed { n, (text, header) ->
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (header) FontWeight.SemiBold else null,
+                        textAlign = when (table.align[n % count]) {
+                            CellAlign.Start -> TextAlign.Start
+                            CellAlign.Center -> TextAlign.Center
+                            CellAlign.End -> TextAlign.End
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            },
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .drawBehind {
+                    val stroke = 1.dp.toPx()
+                    if (grid.rows.size > 1) drawRect(head, size = Size(size.width, grid.rows[1].toFloat()))
+                    for (x in grid.columns.drop(1).dropLast(1)) drawRect(line, Offset(x.toFloat(), 0f), Size(stroke, size.height))
+                    for (y in grid.rows.drop(1).dropLast(1)) drawRect(line, Offset(0f, y.toFloat()), Size(size.width, stroke))
+                    val corner = 12.dp.toPx() - stroke / 2
+                    drawRoundRect(
+                        line,
+                        topLeft = Offset(stroke / 2, stroke / 2),
+                        size = Size(size.width - stroke, size.height - stroke),
+                        cornerRadius = CornerRadius(corner, corner),
+                        style = Stroke(stroke),
+                    )
+                },
+        ) { measurables, _ ->
+            val stroke = 1.dp.roundToPx().coerceAtLeast(1)
+            val cap = 280.dp.roundToPx()
+            val widths = IntArray(count)
+            measurables.forEachIndexed { n, cell ->
+                val wanted = cell.maxIntrinsicWidth(Constraints.Infinity).coerceAtMost(cap)
+                widths[n % count] = maxOf(widths[n % count], wanted)
+            }
+            val placed = measurables.mapIndexed { n, cell -> cell.measure(Constraints.fixedWidth(widths[n % count])) }
+            val heights = placed.chunked(count).map { row -> row.maxOf { it.height } }
+            grid.columns = IntArray(count + 1).also { xs ->
+                for (c in 1..count) xs[c] = xs[c - 1] + stroke + widths[c - 1]
+            }
+            grid.rows = IntArray(heights.size + 1).also { ys ->
+                for (r in 1..heights.size) ys[r] = ys[r - 1] + stroke + heights[r - 1]
+            }
+            layout(grid.columns.last() + stroke, grid.rows.last() + stroke) {
+                placed.forEachIndexed { n, cell ->
+                    cell.place(grid.columns[n % count] + stroke, grid.rows[n / count] + stroke)
+                }
             }
         }
     }
