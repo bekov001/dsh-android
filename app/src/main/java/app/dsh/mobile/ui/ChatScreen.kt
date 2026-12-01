@@ -1,6 +1,19 @@
 package app.dsh.mobile.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.SystemClock
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import app.dsh.mobile.data.Transcription
+import app.dsh.mobile.data.VoiceRecorder
+import app.dsh.mobile.data.into
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,8 +30,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.mutableStateListOf
@@ -28,6 +39,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import app.dsh.mobile.data.Attachment
 import app.dsh.mobile.data.AttachmentLabel
 import app.dsh.mobile.data.AttachmentReader
+import app.dsh.mobile.data.ModelCatalog
+import app.dsh.mobile.data.ModelSelection
+import app.dsh.mobile.data.modelLabel
 import app.dsh.mobile.data.PendingQuestion
 import app.dsh.mobile.data.QuestionAnswer
 import kotlinx.coroutines.Dispatchers
@@ -100,48 +114,51 @@ fun ChatScreen(
     questions: List<PendingQuestion> = emptyList(),
     onAnswer: (String, List<QuestionAnswer>) -> Unit = { _, _ -> },
     onAgentMode: (Boolean) -> Unit = {},
+    models: ModelCatalog? = null,
+    onModels: () -> Unit = {},
+    onSelectModel: (ModelSelection) -> Unit = {},
+    voice: Boolean = false,
+    onTranscribe: suspend (ByteArray, String) -> Transcription? = { _, _ -> null },
 ) {
+    val model = chat?.model
+    val modelText = model?.let { modelLabel(it, models) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Ink.Bg).systemBarsPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Back and ⋮ sit the same distance from their edges.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Back", onClick = onBack), contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Ink.Text)
             }
-            Avatar(agent.color, Faces.of(agent.face, agent.sessionId), size = 32.dp)
+            Avatar(agent.color, Faces.of(agent.face, agent.sessionId), size = 36.dp)
             Spacer(Modifier.width(10.dp))
-            Text(agent.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (agent.agentMode) {
-                Spacer(Modifier.width(8.dp))
-                AgentBadge()
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(agent.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (agent.agentMode) {
+                        Spacer(Modifier.width(8.dp))
+                        AgentBadge()
+                    }
+                }
+                if (modelText != null) {
+                    Text(modelText, color = Ink.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
             var menu by remember { mutableStateOf(false) }
-            Box {
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Chat menu") { menu = true }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.MoreVert, "Chat menu", tint = Ink.Text)
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Ink.Raised) {
-                    DropdownMenuItem(
-                        text = {
-                            Column(Modifier.widthIn(max = 260.dp)) {
-                                Text("Agent mode")
-                                Text(
-                                    "Stay quiet after replies. Notify only when the agent pings you or asks something.",
-                                    color = Ink.Muted,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                        },
-                        trailingIcon = {
-                            Switch(
-                                checked = agent.agentMode,
-                                onCheckedChange = { menu = false; onAgentMode(it) },
-                                colors = SwitchDefaults.colors(checkedTrackColor = Ink.Action, checkedThumbColor = Ink.OnAction),
-                            )
-                        },
-                        onClick = { menu = false; onAgentMode(!agent.agentMode) },
-                    )
-                }
+            Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Chat menu") { menu = true }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.MoreVert, "Chat menu", tint = Ink.Text)
+                ChatMenu(
+                    expanded = menu,
+                    onDismiss = { menu = false },
+                    modelLabel = modelText,
+                    onModel = { onModels(); picking = true },
+                    agentMode = agent.agentMode,
+                    onAgentMode = onAgentMode,
+                )
             }
+        }
+        if (picking) {
+            ModelSheet(catalog = models, current = model, onPick = onSelectModel, onDismiss = { picking = false })
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
@@ -160,7 +177,15 @@ fun ChatScreen(
         questions.firstOrNull { it.callId !in hidden }?.let { pending ->
             QuestionCard(pending, onAnswer = { onAnswer(pending.callId, it) }, onClose = { hidden = hidden + pending.callId })
         }
-        Composer(placeholder = if (agent.agentMode) "Give ${agent.name} a task" else "Message ${agent.name}", running = chat?.running == true, onSend = onSend, onStop = onStop, onProblem = onProblem)
+        Composer(
+            placeholder = if (agent.agentMode) "Give ${agent.name} a task" else "Message ${agent.name}",
+            running = chat?.running == true,
+            onSend = onSend,
+            onStop = onStop,
+            onProblem = onProblem,
+            voice = voice,
+            onTranscribe = onTranscribe,
+        )
     }
 }
 
@@ -289,6 +314,8 @@ private fun Composer(
     onSend: (String, List<Attachment>) -> Unit,
     onStop: () -> Unit,
     onProblem: (String) -> Unit,
+    voice: Boolean,
+    onTranscribe: suspend (ByteArray, String) -> Transcription?,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -296,6 +323,80 @@ private fun Composer(
     // Bytes are held in memory, so the picked files do not survive process death.
     val attachments = remember { mutableStateListOf<Attachment>() }
     var menu by remember { mutableStateOf(false) }
+
+    fun send() {
+        onSend(draft.text.toString(), attachments.toList())
+        draft.clearText()
+        attachments.clear()
+    }
+
+    // Dictation: record on the phone, turn into text on the computer's dsh-voice, land in the draft.
+    val haptics = LocalHapticFeedback.current
+    val recorder = remember { VoiceRecorder(context) }
+    DisposableEffect(recorder) { onDispose { recorder.cancel() } }
+    var take by remember { mutableStateOf(Take.Idle) }
+    var transcribing by remember { mutableStateOf<Job?>(null) }
+    val levels = remember { mutableStateListOf<Float>() }
+    var seconds by remember { mutableLongStateOf(0L) }
+
+    fun record() {
+        runCatching { recorder.start() }
+            .onSuccess {
+                levels.clear()
+                seconds = 0
+                take = Take.Recording
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+            .onFailure { onProblem("Can't use the microphone: ${it.message ?: it.javaClass.simpleName}") }
+    }
+
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) record() else onProblem("Allow the microphone for DSH in Android settings to dictate.")
+    }
+
+    fun dictate() {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) record()
+        else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    fun finishTake() {
+        val audio = recorder.stop()
+        if (audio == null) {
+            take = Take.Idle
+            return
+        }
+        take = Take.Transcribing
+        transcribing = scope.launch {
+            val heard = onTranscribe(audio, VoiceRecorder.MIME)
+            take = Take.Idle
+            if (heard != null) {
+                val result = heard.into(draft.text.toString())
+                draft.setTextAndPlaceCursorAtEnd(result.draft)
+                if (result.send && (result.draft.isNotBlank() || attachments.isNotEmpty())) send()
+            }
+        }
+    }
+
+    fun cancelTake() {
+        transcribing?.cancel()
+        recorder.cancel()
+        take = Take.Idle
+    }
+
+    LaunchedEffect(take) {
+        if (take != Take.Recording) return@LaunchedEffect
+        val start = SystemClock.elapsedRealtime()
+        while (true) {
+            levels.add(recorder.level())
+            if (levels.size > 200) levels.removeAt(0)
+            seconds = (SystemClock.elapsedRealtime() - start) / 1000
+            if (seconds >= MAX_TAKE_SECONDS) {
+                finishTake()
+                break
+            }
+            delay(50)
+        }
+    }
 
     fun add(file: Attachment) {
         if (attachments.size >= Attachment.MAX_PER_MESSAGE) onProblem("A message takes at most ${Attachment.MAX_PER_MESSAGE} attachments.")
@@ -327,6 +428,10 @@ private fun Composer(
             ) {
                 attachments.forEachIndexed { index, file -> AttachmentChip(file.label) { attachments.removeAt(index) } }
             }
+        }
+        if (take != Take.Idle) {
+            RecordingRow(levels, seconds, transcribing = take == Take.Transcribing, onCancel = ::cancelTake, onDone = ::finishTake)
+            return@Column
         }
         Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.Bottom) {
             Box {
@@ -364,14 +469,14 @@ private fun Composer(
             }
             val canSend = draft.text.isNotBlank() || attachments.isNotEmpty()
             val stop = running && !canSend
-            Box(
+            // An empty field offers the mic; typing or dictating brings back send.
+            val mic = voice && draft.text.isBlank()
+            if (mic) MicButton(::dictate)
+            if (mic && (canSend || stop)) Spacer(Modifier.width(6.dp))
+            if (!mic || canSend || stop) Box(
                 Modifier.size(40.dp).clip(CircleShape).background(if (canSend || stop) Ink.Action else Ink.Raised)
                     .clickable(enabled = canSend || stop, onClickLabel = if (stop) "Stop" else "Send") {
-                        if (stop) onStop() else {
-                            onSend(draft.text.toString(), attachments.toList())
-                            draft.clearText()
-                            attachments.clear()
-                        }
+                        if (stop) onStop() else send()
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -385,3 +490,8 @@ private fun Composer(
         }
     }
 }
+
+private enum class Take { Idle, Recording, Transcribing }
+
+/** dsh-voice takes 25 MB by default; five minutes of this AAC is about 1.2 MB. */
+private const val MAX_TAKE_SECONDS = 300L

@@ -46,7 +46,7 @@ class DemoApi : DshApi {
     }
 
     private fun chat(sessionId: String) = chats.getOrPut(sessionId) {
-        MutableStateFlow(ChatSnapshot(SCRIPTS[sessionId] ?: SCRIPTS.getValue("demo-ea"), running = false))
+        MutableStateFlow(ChatSnapshot(SCRIPTS[sessionId] ?: SCRIPTS.getValue("demo-ea"), running = false, model = MODELS[sessionId] ?: DEFAULT_MODEL))
     }
 
     override fun follow(sessionId: String): Flow<ChatSnapshot> = chat(sessionId)
@@ -56,7 +56,7 @@ class DemoApi : DshApi {
     override suspend fun send(sessionId: String, text: String, attachments: List<Attachment>) {
         val flow = chat(sessionId)
         val stamp = System.nanoTime()
-        flow.update { ChatSnapshot(it.items + ChatItem.User("u$stamp", text, attachments.map { file -> file.label }), running = true) }
+        flow.update { it.copy(items = it.items + ChatItem.User("u$stamp", text, attachments.map { file -> file.label }), running = true) }
         delay(500)
         flow.update { it.copy(items = it.items + ChatItem.Thinking("t$stamp", "The demo has no model behind it, so answer with a canned note.")) }
         delay(400)
@@ -86,6 +86,25 @@ class DemoApi : DshApi {
         }
     }
 
+    override suspend fun models(): ModelCatalog {
+        delay(150)
+        return CATALOG
+    }
+
+    override suspend fun selectModel(sessionId: String, selection: ModelSelection): ModelSelection {
+        delay(200)
+        chat(sessionId).update { it.copy(model = selection) }
+        return selection
+    }
+
+    /** The demo has a voice: a take is recorded, then dropped, and a canned line comes back. */
+    override suspend fun voiceAvailable() = true
+
+    override suspend fun transcribe(audio: ByteArray, mimeType: String): Transcription {
+        delay(700)
+        return Transcription("Remind me to call the bank at five tomorrow")
+    }
+
     companion object {
         /** What the home list starts with in the demo. */
         fun pinned(now: Long = System.currentTimeMillis()) = listOf(
@@ -94,6 +113,37 @@ class DemoApi : DshApi {
             Agent("demo-content", "Content Strategy", 3, "website", "Outline is ready, intro has two options.", now - 93_600_000, face = 73),
             Agent("demo-finance", "Finance", 1, "assistant", "Pinged you: subscriptions are up 18% on last month.", now - 18_000_000, unread = true, face = 2, agentMode = true),
             Agent("demo-trip", "Trip Planner", 4, "assistant", "Day 2 is the long one: Sintra by train.", now - 108_000_000, face = 48),
+        )
+
+        private val EFFORTS = Reasoning(
+            listOf(Effort("off", "Off"), Effort("low", "Low"), Effort("high", "High"), Effort("max", "Max")),
+            defaultEffort = "high",
+        )
+
+        private val CATALOG = ModelCatalog(
+            listOf(
+                ModelProvider("deepseek-account", "DeepSeek Account", listOf(
+                    CatalogModel("deepseek-v4-pro", "DeepSeek V4 Pro", EFFORTS),
+                    CatalogModel("deepseek-v4-flash", "DeepSeek V4 Flash", EFFORTS),
+                )),
+                ModelProvider("deepseek", "DeepSeek", listOf(
+                    CatalogModel("deepseek-v4-pro", "DeepSeek V4 Pro", EFFORTS),
+                    CatalogModel("deepseek-v4-flash", "DeepSeek V4 Flash", EFFORTS),
+                )),
+                ModelProvider("openrouter", "OpenRouter", listOf(
+                    CatalogModel("moonshotai/kimi-k2-thinking", "Kimi K2 Thinking"),
+                    CatalogModel("qwen/qwen3-coder", "Qwen3 Coder"),
+                    CatalogModel("z-ai/glm-4.6", "GLM 4.6"),
+                )),
+            ),
+        )
+
+        private val DEFAULT_MODEL = ModelSelection("deepseek-account", "deepseek-v4-pro", "high")
+
+        private val MODELS = mapOf(
+            "demo-research" to ModelSelection("deepseek-account", "deepseek-v4-pro", "max"),
+            "demo-content" to ModelSelection("openrouter", "moonshotai/kimi-k2-thinking"),
+            "demo-trip" to ModelSelection("deepseek", "deepseek-v4-flash", "low"),
         )
 
         private val TRIP_QUESTION = PendingQuestion(

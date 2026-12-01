@@ -65,6 +65,13 @@ class LiveHostTest {
         }
         println("paging exercised=$paged")
 
+        // The follow snapshot carries the session's model; the catalog names it. Nothing is selected.
+        val catalog = client.models()
+        val model = withTimeout(30_000) { client.follow(candidates.first()).first { it.items.isNotEmpty() } }.model
+        println("catalog providers=${catalog.groups.size} models=${catalog.groups.sumOf { it.models.size }} sessionModel=${model != null} inCatalog=${model?.let { catalog.find(it) != null }}")
+        assertTrue(catalog.groups.isNotEmpty())
+        assertNotNull(model)
+
         // DSH_LIVE_DEEP=1 pages one session all the way back: compacted history carries the replace ranges.
         if (System.getenv("DSH_LIVE_DEEP") == "1") {
             val target = candidates.first()
@@ -77,6 +84,15 @@ class LiveHostTest {
             }
             println("deep paging pages=$pages items=${shot.items.size} hasEarlier=${shot.hasEarlier}")
             assertTrue(!shot.hasEarlier || pages == 200)
+        }
+
+        // dsh-voice answers its status probe when the plugin is installed. A clip is sent only
+        // when DSH_LIVE_VOICE names an audio file: that spends one call on the host's STT chain.
+        println("voice=${client.voiceAvailable()}")
+        System.getenv("DSH_LIVE_VOICE")?.let { path ->
+            val heard = client.transcribe(File(path).readBytes(), "audio/mp4")
+            println("transcribed chars=${heard.text.length} action=${heard.action}")
+            assertTrue(heard.text.isNotBlank())
         }
 
         // The control stream opens read-only and fills the question state of live sessions.

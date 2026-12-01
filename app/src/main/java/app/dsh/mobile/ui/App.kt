@@ -95,7 +95,15 @@ fun App(model: AppViewModel = viewModel()) {
                 BackHandler(onBack = model::back)
                 val agent = agents.firstOrNull { it.sessionId == screen.sessionId }
                 if (agent == null) LaunchedEffect(Unit) { model.back() }
-                else ChatScreen(agent, state.chat, state.error, model::back, model::send, model::stop, model::loadEarlier, model::report, state.questions, model::answer) { on -> model.setAgentMode(agent.sessionId, on) }
+                else ChatScreen(
+                    agent, state.chat, state.error, model::back, model::send, model::stop, model::loadEarlier, model::report, state.questions, model::answer,
+                    onAgentMode = { on -> model.setAgentMode(agent.sessionId, on) },
+                    models = state.models,
+                    onModels = model::loadModels,
+                    onSelectModel = model::selectModel,
+                    voice = state.voice,
+                    onTranscribe = model::transcribe,
+                )
             }
         }
         if (picking) {
