@@ -202,6 +202,8 @@ class DemoApi : DshApi {
                         "- **pgvector**: lives in the Postgres you already run. Filtering is plain SQL. HNSW build is the slow part.\n" +
                         "- **Qdrant**: fastest filtered search of the three, one binary to operate.\n" +
                         "- **Milvus**: built for billions. At 5M it is more moving parts than you need.\n\n" +
+                        "All three rank by cosine distance \$d\$, where \$d = 1 - \\cos\\theta\$:\n\n" +
+                        "$$\\cos\\theta = \\frac{a \\cdot b}{\\lVert a \\rVert_2 \\, \\lVert b \\rVert_2}, \\quad \\text{recall}@k \\ge 0.95$$\n\n" +
                         "A starting point for the index:\n\n" +
                         "```sql\nCREATE INDEX ON chunks\nUSING hnsw (embedding vector_cosine_ops)\nWITH (m = 16, ef_construction = 64);\n```\n" +
                         "Measure recall on your own queries before tuning `ef_search`.",

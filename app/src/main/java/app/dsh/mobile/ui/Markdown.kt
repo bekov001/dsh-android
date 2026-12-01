@@ -25,11 +25,15 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import app.dsh.mobile.data.texRuns
 
 /** One block of a parsed markdown message. */
 sealed interface Block {
@@ -38,6 +42,7 @@ sealed interface Block {
     data class Code(val text: String) : Block
     data class Bullet(val marker: String, val depth: Int, val text: String) : Block
     data class Quote(val text: String) : Block
+    data class Math(val tex: String) : Block
     data object Rule : Block
 }
 
@@ -45,6 +50,7 @@ private val FENCE = Regex("^\\s*```")
 private val HEADING = Regex("^(#{1,6})\\s+(.*)$")
 private val LIST = Regex("^(\\s*)([-*+]|\\d+[.)])\\s+(.*)$")
 private val RULE = Regex("^\\s*([-*_])(\\s*\\1){2,}\\s*$")
+private val DISPLAY = mapOf("$$" to "$$", "\\[" to "\\]")
 
 /**
  * Split a message into blocks. An unclosed fence at the end is still a code
@@ -70,6 +76,31 @@ fun parseMarkdown(source: String): List<Block> {
             i++
             continue
         }
+        val opener = DISPLAY.keys.firstOrNull { line.trimStart().startsWith(it) }
+        if (opener != null) {
+            flush()
+            val closer = DISPLAY.getValue(opener)
+            val tex = StringBuilder()
+            var rest = line.trimStart().removePrefix(opener)
+            while (true) {
+                val end = rest.indexOf(closer)
+                if (end >= 0) {
+                    tex.append(rest, 0, end)
+                    rest = rest.substring(end + closer.length)
+                    break
+                }
+                tex.appendLine(rest)
+                if (++i >= lines.size) {
+                    rest = ""
+                    break
+                }
+                rest = lines[i]
+            }
+            if (tex.isNotBlank()) blocks += Block.Math(tex.toString().trim())
+            if (rest.isNotBlank()) paragraph.append(rest.trim()).append('\n')
+            i++
+            continue
+        }
         val heading = HEADING.find(line)
         val list = LIST.find(line)
         when {
@@ -92,29 +123,62 @@ fun parseMarkdown(source: String): List<Block> {
 
 private val INLINE = Regex(
     "`([^`]+)`" +
+        "|\\$\\$(.+?)\\$\\$" +
+        "|\\\\\\[(.+?)\\\\]" +
+        "|\\\\\\((.+?)\\\\\\)" +
+        "|(?<![\\\\\\w$])\\$(?![\\s$])((?:\\\\.|[^$\\\\\\n])+?)(?<![\\s\\\\])\\$(?![\\w$])" +
+        "|\\\\([\\\\`*_{}\\[\\]()#+\\-.!$|~<>])" +
         "|\\*\\*(.+?)\\*\\*" +
         "|(?<![\\w*])\\*(?!\\s)(.+?)(?<!\\s)\\*(?![\\w*])" +
         "|\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)" +
         "|(https?://[^\\s<>)\\]]+)",
 )
 
-/** Inline markdown as styled text: code, bold, italic, links and bare URLs. */
+/**
+ * Inline markdown as styled text: code, math (`$...$`, `\\(...\\)`), backslash
+ * escapes, bold, italic, links and bare URLs. A `$` opens math only when a
+ * non-space follows it and closes it only when no word character follows,
+ * so prices like "$5 and $10" stay text.
+ */
 fun inlineMarkdown(text: String, palette: Palette = Palette.Dark): AnnotatedString = buildAnnotatedString {
     val link = TextLinkStyles(SpanStyle(color = palette.accent, textDecoration = TextDecoration.None))
     var at = 0
     for (match in INLINE.findAll(text)) {
         append(text, at, match.range.first)
-        val (code, bold, italic, label, href, bare) = match.destructured
+        val group = match.groupValues
+        val math = (2..5).firstNotNullOfOrNull { n -> group[n].takeIf { it.isNotEmpty() } }
         when {
-            code.isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = palette.raised, fontSize = 14.sp)) { append(code) }
-            bold.isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(inlineMarkdown(bold, palette)) }
-            italic.isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(italic) }
-            href.isNotEmpty() -> withLink(LinkAnnotation.Url(href, link)) { append(label) }
-            else -> withLink(LinkAnnotation.Url(bare, link)) { append(bare) }
+            group[1].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = palette.raised, fontSize = 14.sp)) { append(group[1]) }
+            math != null -> appendTex(math)
+            group[6].isNotEmpty() -> append(group[6])
+            group[7].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(inlineMarkdown(group[7], palette)) }
+            group[8].isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(group[8]) }
+            group[10].isNotEmpty() -> withLink(LinkAnnotation.Url(group[10], link)) { append(group[9]) }
+            else -> withLink(LinkAnnotation.Url(group[11], link)) { append(group[11]) }
         }
         at = match.range.last + 1
     }
     append(text, at, text.length)
+}
+
+private val SUPERSCRIPT = SpanStyle(fontSize = 0.72.em, baselineShift = BaselineShift(0.42f))
+private val SUBSCRIPT = SpanStyle(fontSize = 0.72.em, baselineShift = BaselineShift(-0.22f))
+
+/** TeX math typeset inline: serif, italic variables, raised and lowered scripts. */
+fun AnnotatedString.Builder.appendTex(tex: String) {
+    withStyle(SpanStyle(fontFamily = FontFamily.Serif)) {
+        for (run in texRuns(tex)) {
+            var pushed = 0
+            for (script in run.scripts) {
+                pushStyle(if (script == '^') SUPERSCRIPT else SUBSCRIPT)
+                pushed++
+            }
+            if (run.italic) pushStyle(SpanStyle(fontStyle = FontStyle.Italic)).also { pushed++ }
+            if (run.bold) pushStyle(SpanStyle(fontWeight = FontWeight.Bold)).also { pushed++ }
+            append(run.text)
+            repeat(pushed) { pop() }
+        }
+    }
 }
 
 @Composable
@@ -152,6 +216,17 @@ fun MarkdownText(source: String, modifier: Modifier = Modifier) {
                     color = Ink.Muted,
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.padding(start = 12.dp),
+                )
+                is Block.Math -> Text(
+                    buildAnnotatedString { appendTex(block.tex) },
+                    fontSize = 18.sp,
+                    lineHeight = 28.sp,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(vertical = 4.dp),
                 )
                 Block.Rule -> androidx.compose.material3.HorizontalDivider(color = Ink.Line)
             }

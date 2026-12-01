@@ -1,10 +1,14 @@
 package app.dsh.mobile.data
 
+private val MATH = Regex("\\$\\$(.+?)\\$\\$|\\\\[\\[(](.+?)\\\\[\\])]|(?<![\\\\\\w$])\\$(?![\\s$])((?:\\\\.|[^$\\\\\\n])+?)(?<![\\s\\\\])\\$(?![\\w$])")
+
 /** Markdown as one line of plain text, for notifications and the home list. */
 fun plainText(markdown: String): String = markdown
+    .replace(MATH) { match -> texPlain(match.groupValues.drop(1).first { it.isNotEmpty() }) }
     .replace(Regex("(?m)^\\s{0,3}(#{1,6}|>|[-*+]|\\d+[.)])\\s+"), "")
     .replace(Regex("\\*\\*|__|`"), "")
     .replace(Regex("\\[([^\\]]+)]\\([^)]*\\)"), "$1")
+    .replace(Regex("\\\\([\\\\`*_{}\\[\\]()#+\\-.!$|~<>])"), "$1")
     .replace(Regex("\\s+"), " ")
     .trim()
 
