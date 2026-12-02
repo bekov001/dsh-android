@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.AnnotatedString
@@ -47,7 +48,7 @@ import app.dsh.mobile.data.texRuns
 sealed interface Block {
     data class Paragraph(val text: String) : Block
     data class Heading(val level: Int, val text: String) : Block
-    data class Code(val text: String) : Block
+    data class Code(val text: String, val language: String = "") : Block
     data class Bullet(val marker: String, val depth: Int, val text: String) : Block
     data class Quote(val text: String) : Block
     data class Math(val tex: String) : Block
@@ -56,6 +57,7 @@ sealed interface Block {
 }
 
 private val FENCE = Regex("^\\s*```")
+private val FENCE_INFO = Regex("^\\s*```\\s*([^\\s`]*)")
 private val HEADING = Regex("^(#{1,6})\\s+(.*)$")
 private val LIST = Regex("^(\\s*)([-*+]|\\d+[.)])\\s+(.*)$")
 private val RULE = Regex("^\\s*([-*_])(\\s*\\1){2,}\\s*$")
@@ -114,10 +116,11 @@ fun parseMarkdown(source: String): List<Block> {
         val line = lines[i]
         if (FENCE.containsMatchIn(line)) {
             flush()
+            val language = FENCE_INFO.find(line)?.groupValues?.get(1).orEmpty()
             val code = StringBuilder()
             i++
             while (i < lines.size && !FENCE.containsMatchIn(lines[i])) code.appendLine(lines[i++])
-            blocks += Block.Code(code.toString().trimEnd('\n'))
+            blocks += Block.Code(code.toString().trimEnd('\n'), language)
             i++
             continue
         }
@@ -258,19 +261,7 @@ fun MarkdownText(source: String, modifier: Modifier = Modifier) {
                     style = if (block.level <= 2) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(top = 4.dp),
                 )
-                is Block.Code -> Text(
-                    block.text,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    softWrap = false,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Ink.Surface)
-                        .horizontalScroll(rememberScrollState())
-                        .padding(12.dp),
-                )
+                is Block.Code -> CodeBlock(block)
                 is Block.Bullet -> Row(Modifier.padding(start = (block.depth * 16).dp)) {
                     Text(block.marker, color = Ink.Muted, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.width(24.dp))
                     Text(inlineMarkdown(block.text, palette), style = MaterialTheme.typography.bodyLarge)
@@ -375,5 +366,27 @@ private fun TableBlock(table: Block.Table, palette: Palette) {
                 }
             }
         }
+    }
+}
+
+/** A fenced code block: its language and a copy button above the code. */
+@Composable
+private fun CodeBlock(block: Block.Code) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.Surface)) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(block.language, color = Ink.Faint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+            CopyButton({ block.text }, "Copy code")
+        }
+        Text(
+            block.text,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+            softWrap = false,
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+        )
     }
 }

@@ -18,7 +18,7 @@ class MarkdownTest {
                 Block.Bullet("1.", 0, "one"),
                 Block.Quote("quoted"),
                 Block.Rule,
-                Block.Code("val x = 1\n\nval y = 2"),
+                Block.Code("val x = 1\n\nval y = 2", "kotlin"),
                 Block.Paragraph("tail"),
             ),
             blocks,

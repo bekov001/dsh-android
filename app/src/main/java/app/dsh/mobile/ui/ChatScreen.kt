@@ -54,6 +54,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -211,6 +212,7 @@ private fun Transcript(chat: ChatSnapshot, onLoadEarlier: () -> Unit) {
         // A huge offset clamps to the end, so a tall last message shows its bottom.
         if (pinned && chat.items.isNotEmpty()) list.scrollToItem(list.layoutInfo.totalItemsCount - 1, Int.MAX_VALUE / 2)
     }
+    val replies = remember(chat.items, chat.running) { replyTexts(chat.items, chat.running) }
     LazyColumn(
         state = list,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -238,7 +240,10 @@ private fun Transcript(chat: ChatSnapshot, onLoadEarlier: () -> Unit) {
                         )
                     }
                 }
-                is ChatItem.Assistant -> MarkdownText(item.text, Modifier.fillMaxWidth())
+                is ChatItem.Assistant -> Column(Modifier.fillMaxWidth()) {
+                    MarkdownText(item.text, Modifier.fillMaxWidth())
+                    replies[item.id]?.let { reply -> CopyButton({ reply }, "Copy message", Modifier.offset(x = (-8).dp)) }
+                }
                 is ChatItem.Thinking -> ThinkingRow(item)
                 is ChatItem.Tool -> ToolRow(item)
                 is ChatItem.Notice -> Text(item.text, color = Ink.Muted, style = MaterialTheme.typography.bodyMedium)
@@ -250,6 +255,26 @@ private fun Transcript(chat: ChatSnapshot, onLoadEarlier: () -> Unit) {
             } else Spacer(Modifier.size(1.dp))
         }
     }
+}
+
+/**
+ * The whole reply to each prompt, keyed by its last text item: every assistant
+ * text between two user messages, joined. A reply still being written has none.
+ */
+private fun replyTexts(items: List<ChatItem>, running: Boolean): Map<String, String> {
+    val replies = HashMap<String, String>()
+    val run = ArrayList<ChatItem.Assistant>()
+    fun close() {
+        run.lastOrNull()?.let { last -> replies[last.id] = run.joinToString("\n\n") { it.text } }
+        run.clear()
+    }
+    for (item in items) when (item) {
+        is ChatItem.User -> close()
+        is ChatItem.Assistant -> run += item
+        else -> Unit
+    }
+    if (!running && run.none { it.streaming }) close()
+    return replies
 }
 
 @Composable
