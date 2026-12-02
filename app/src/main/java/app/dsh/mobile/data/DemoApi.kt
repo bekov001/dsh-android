@@ -70,7 +70,9 @@ class DemoApi : DshApi {
         flow.update { it.copy(running = false) }
     }
 
-    override suspend fun cancel(sessionId: String) = chat(sessionId).update { it.copy(running = false) }
+    override suspend fun cancel(sessionId: String) = chat(sessionId).update {
+        if (!it.running) it else it.copy(items = it.items + ChatItem.Notice("stop${System.nanoTime()}", "Stopped"), running = false)
+    }
 
     override val events: Flow<HostEvent> = emptyFlow()
 
