@@ -37,7 +37,10 @@ class Transcript {
     private var more = false
     private var live: Live? = null
     private var commitSeq: Long? = null
-    private val pending = LinkedHashMap<String, ChatItem.User>()
+    private val pending = LinkedHashMap<String, Pending>()
+
+    /** A prompt sent but not yet echoed, and the newest seq held when it went out. */
+    private class Pending(val item: ChatItem.User, val afterSeq: Long)
 
     private class Live(val attemptId: String) {
         val blocks = TreeMap<Int, LiveBlock>()
@@ -122,7 +125,7 @@ class Transcript {
 
     @Synchronized
     fun optimistic(requestId: String, text: String, attachments: List<AttachmentLabel> = emptyList()) {
-        pending[requestId] = ChatItem.User("sent:$requestId", text, attachments)
+        pending[requestId] = Pending(ChatItem.User("sent:$requestId", text, attachments), cursorSeq)
     }
 
     @Synchronized
@@ -194,6 +197,7 @@ class Transcript {
         val approvals = HashMap<String, Int>()
         val unsent = LinkedHashMap(pending)
         var turnOpen = false
+        var turnSeq = 0L
         fun tool(callId: String, name: String, arguments: String?) {
             if (callId in tools) return
             if (name == "notify_user") {
@@ -249,12 +253,21 @@ class Transcript {
                     }
                     items[at] = ChatItem.Notice(items[at].id, (items[at] as ChatItem.Notice).text.replace("Waiting for approval on your computer", "Approval $outcome"))
                 }
-                "turn/start" -> turnOpen = true
+                "turn/start" -> {
+                    turnOpen = true
+                    turnSeq = seq
+                }
                 "turn/end" -> {
                     turnOpen = false
+                    // A turn stopped before it wrote its prompt drops the prompt, so no
+                    // user/message ever echoes it. Show it here instead of leaving it
+                    // pending, which kept the chat looking busy.
+                    val dropped = unsent.filterValues { it.afterSeq < turnSeq }.keys
+                    dropped.forEach { items += unsent.remove(it)!!.item }
                     val reason = data["reason"].obj()
-                    if (reason?.get("kind").str() == "error") {
-                        items += ChatItem.Notice("end:$seq", reason?.get("error").obj()?.get("message").str() ?: "The turn failed")
+                    when (reason?.get("kind").str()) {
+                        "error" -> items += ChatItem.Notice("end:$seq", reason?.get("error").obj()?.get("message").str() ?: "The turn failed")
+                        "aborted" -> items += ChatItem.Notice("end:$seq", "Stopped")
                     }
                 }
             }
@@ -269,7 +282,7 @@ class Transcript {
                 }
             }
         }
-        items += unsent.values
+        unsent.values.forEach { items += it.item }
         return ChatSnapshot(items, running = turnOpen || live != null || unsent.isNotEmpty(), hasEarlier = more)
     }
 

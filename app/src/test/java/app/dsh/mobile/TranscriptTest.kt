@@ -128,6 +128,31 @@ class TranscriptTest {
     }
 
     @Test
+    fun `a turn stopped before it wrote the prompt ends the wait and says Stopped`() {
+        val transcript = Transcript()
+        transcript.snapshot(snapshot(4, user(3, "earlier"), assistant(4, """{"type":"text","text":"ok"}""")))
+        transcript.optimistic("req-9", "check mail")
+        assertTrue(transcript.render().running)
+        transcript.event(json("""{"type":"turn/start","seq":5,"data":{"turn":7}}"""))
+        transcript.event(json("""{"type":"turn/end","seq":6,"data":{"turn":7,"reason":{"kind":"aborted","reason":{"kind":"user"}}}}"""))
+        val shot = transcript.render()
+        assertFalse(shot.running)
+        assertEquals("check mail", (shot.items[2] as ChatItem.User).text)
+        assertEquals("Stopped", (shot.items.last() as ChatItem.Notice).text)
+    }
+
+    @Test
+    fun `a prompt queued behind a running turn stays pending when that turn ends`() {
+        val transcript = Transcript()
+        transcript.event(json("""{"type":"turn/start","seq":5,"data":{"turn":7}}"""))
+        transcript.optimistic("req-9", "next")
+        transcript.event(json("""{"type":"turn/end","seq":6,"data":{"turn":7,"reason":{"kind":"completed"}}}"""))
+        val shot = transcript.render()
+        assertTrue(shot.running)
+        assertEquals("next", (shot.items.last() as ChatItem.User).text)
+    }
+
+    @Test
     fun `a replace surface op removes the range it supersedes`() {
         val transcript = Transcript()
         transcript.event(user(30, "old one"))

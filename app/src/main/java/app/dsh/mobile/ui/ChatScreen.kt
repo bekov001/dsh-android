@@ -469,6 +469,10 @@ private fun Composer(
             }
             val canSend = draft.text.isNotBlank() || attachments.isNotEmpty()
             val stop = running && !canSend
+            // Send turns into Stop under the finger as soon as the turn starts, so a
+            // double tap on Send used to cancel the message it had just sent. Stop
+            // only answers once it has been on screen for a moment.
+            val stopShownAt = remember(stop) { SystemClock.uptimeMillis() }
             // An empty field offers the mic; typing or dictating brings back send.
             val mic = voice && draft.text.isBlank()
             if (mic) MicButton(::dictate)
@@ -476,7 +480,7 @@ private fun Composer(
             if (!mic || canSend || stop) Box(
                 Modifier.size(40.dp).clip(CircleShape).background(if (canSend || stop) Ink.Action else Ink.Raised)
                     .clickable(enabled = canSend || stop, onClickLabel = if (stop) "Stop" else "Send") {
-                        if (stop) onStop() else send()
+                        if (!stop) send() else if (SystemClock.uptimeMillis() - stopShownAt >= STOP_ARM_MS) onStop()
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -495,3 +499,6 @@ private enum class Take { Idle, Recording, Transcribing }
 
 /** dsh-voice takes 25 MB by default; five minutes of this AAC is about 1.2 MB. */
 private const val MAX_TAKE_SECONDS = 300L
+
+/** How long Stop must be on screen before a tap on it cancels the turn. */
+private const val STOP_ARM_MS = 800L
