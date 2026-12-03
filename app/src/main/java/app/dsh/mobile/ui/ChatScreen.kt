@@ -1,6 +1,7 @@
 package app.dsh.mobile.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.SystemClock
@@ -97,10 +98,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import app.dsh.mobile.data.Agent
 import app.dsh.mobile.data.ChatItem
 import app.dsh.mobile.data.ChatSnapshot
 import app.dsh.mobile.data.ToolState
+import java.io.File
 
 @Composable
 fun ChatScreen(
@@ -429,18 +432,37 @@ private fun Composer(
     }
 
     /** Read picked or pasted URIs off the main thread; each failure is reported, the rest still attach. */
-    fun attach(uris: List<Uri>) {
-        scope.launch {
-            for (uri in uris) {
-                runCatching { withContext(Dispatchers.IO) { AttachmentReader.read(context, uri) } }
-                    .onSuccess(::add)
-                    .onFailure { onProblem(it.message ?: "Can't attach this file.") }
-            }
+    fun attach(uris: List<Uri>): Job = scope.launch {
+        for (uri in uris) {
+            runCatching { withContext(Dispatchers.IO) { AttachmentReader.read(context, uri) } }
+                .onSuccess(::add)
+                .onFailure { onProblem(it.message ?: "Can't attach this file.") }
         }
     }
 
     val files = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> attach(uris) }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Attachment.MAX_PER_MESSAGE)) { uris -> attach(uris) }
+
+    // The camera app writes the photo into our cache. The path is saved because
+    // Android may kill this app while the camera is in front.
+    var photoPath by rememberSaveable { mutableStateOf<String?>(null) }
+    fun photoUri(photo: File): Uri = FileProvider.getUriForFile(context, "${context.packageName}.files", photo)
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val photo = photoPath?.let(::File) ?: return@rememberLauncherForActivityResult
+        photoPath = null
+        if (taken) attach(listOf(photoUri(photo))).invokeOnCompletion { photo.delete() } else photo.delete()
+    }
+
+    fun takePhoto() {
+        val photo = File(File(context.cacheDir, "camera").apply { mkdirs() }, "photo-${System.currentTimeMillis()}.jpg")
+        photoPath = photo.path
+        try {
+            camera.launch(photoUri(photo))
+        } catch (_: ActivityNotFoundException) {
+            photoPath = null
+            onProblem("No camera app found.")
+        }
+    }
 
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
@@ -470,6 +492,7 @@ private fun Composer(
                         menu = false
                         gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                     })
+                    DropdownMenuItem(text = { Text("Take photo") }, onClick = { menu = false; takePhoto() })
                 }
             }
             Box(Modifier.weight(1f).heightIn(min = 40.dp, max = 160.dp).padding(start = 6.dp, top = 8.dp, bottom = 8.dp), contentAlignment = Alignment.CenterStart) {

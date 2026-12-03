@@ -3,11 +3,13 @@ package app.dsh.mobile.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
 
 /** Turns a content URI from a picker, a paste or the keyboard into an [Attachment]. */
 object AttachmentReader {
@@ -56,12 +58,16 @@ object AttachmentReader {
         if (longest <= 0) return Attachment(name, if (accepted) type else "application/octet-stream", bytes)
         if (accepted && (longest <= MAX_SIDE || type == "image/gif")) return Attachment(name, type, bytes)
 
-        var sample = 1
-        while (longest / (sample * 2) >= MAX_SIDE) sample *= 2
-        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?: throw IOException("Can't read $name as an image.")
-        val scale = MAX_SIDE.toFloat() / maxOf(decoded.width, decoded.height)
-        val fitted = if (scale < 1f) Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt().coerceAtLeast(1), (decoded.height * scale).toInt().coerceAtLeast(1), true) else decoded
+        // ImageDecoder applies the EXIF rotation, which the JPEG written below does not carry.
+        val fitted = try {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val scale = MAX_SIDE.toFloat() / maxOf(info.size.width, info.size.height)
+                if (scale < 1f) decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
+            }
+        } catch (e: IOException) {
+            throw IOException("Can't read $name as an image.", e)
+        }
         val out = ByteArrayOutputStream()
         fitted.compress(Bitmap.CompressFormat.JPEG, 90, out)
         return Attachment(name.substringBeforeLast('.', name) + ".jpg", "image/jpeg", out.toByteArray())
