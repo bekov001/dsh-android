@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.dsh.mobile.data.texRuns
+import java.net.URLDecoder
 
 /** One block of a parsed markdown message. */
 sealed interface Block {
@@ -53,6 +54,7 @@ sealed interface Block {
     data class Quote(val text: String) : Block
     data class Math(val tex: String) : Block
     data class Table(val header: List<String>, val align: List<CellAlign>, val rows: List<List<String>>) : Block
+    data class Image(val alt: String, val path: String) : Block
     data object Rule : Block
 }
 
@@ -97,6 +99,37 @@ private fun isTableStart(lines: List<String>, i: Int): Boolean {
     return tableCells(lines[i]).size == tableCells(rule).size
 }
 
+/** Inline code, which is skipped, or an image. The path may be in `<>`. */
+private val IMAGE = Regex("`[^`]*`|!\\[([^\\]]*)]\\(\\s*(?:<([^>\\n]+)>|([^)\\n]+?))(?:\\s+\"[^\"]*\")?\\s*\\)")
+
+/** The file an image names when it is an absolute path on the computer, else null. */
+private fun localPath(target: String): String? {
+    val path = target.removePrefix("file://")
+    if (!path.startsWith("/") || path.startsWith("//")) return null
+    if ('%' !in path) return path
+    return runCatching { URLDecoder.decode(path.replace("+", "%2B"), "UTF-8") }.getOrDefault(path)
+}
+
+/**
+ * Split text into its own runs and the local images between them. Images on
+ * the web are not loaded, so a reply can't make the phone call other servers;
+ * they stay in the text as links.
+ */
+private fun splitImages(text: String, run: (String) -> Block): List<Block> {
+    val blocks = mutableListOf<Block>()
+    var at = 0
+    for (match in IMAGE.findAll(text)) {
+        val path = localPath(match.groupValues[2].ifEmpty { match.groupValues[3] }) ?: continue
+        val before = text.substring(at, match.range.first).trim()
+        if (before.isNotEmpty()) blocks += run(before)
+        blocks += Block.Image(match.groupValues[1], path)
+        at = match.range.last + 1
+    }
+    val rest = text.substring(at).trim()
+    if (rest.isNotEmpty()) blocks += run(rest)
+    return blocks
+}
+
 private val DISPLAY = mapOf("$$" to "$$", "\\[" to "\\]")
 
 /**
@@ -107,7 +140,7 @@ fun parseMarkdown(source: String): List<Block> {
     val blocks = mutableListOf<Block>()
     val paragraph = StringBuilder()
     fun flush() {
-        if (paragraph.isNotBlank()) blocks += Block.Paragraph(paragraph.toString().trim())
+        blocks += splitImages(paragraph.toString(), Block::Paragraph)
         paragraph.clear()
     }
     val lines = source.lines()
@@ -177,7 +210,7 @@ fun parseMarkdown(source: String): List<Block> {
             list != null -> {
                 flush()
                 val marker = list.groupValues[2].let { if (it.first().isDigit()) it.dropLast(1) + "." else "•" }
-                blocks += Block.Bullet(marker, list.groupValues[1].length / 2, list.groupValues[3])
+                blocks += splitImages(list.groupValues[3]) { Block.Bullet(marker, list.groupValues[1].length / 2, it) }
             }
             line.trimStart().startsWith(">") -> { flush(); blocks += Block.Quote(line.trimStart().removePrefix(">").trim()) }
             else -> paragraph.append(line).append('\n')
@@ -197,7 +230,7 @@ private val INLINE = Regex(
         "|\\\\([\\\\`*_{}\\[\\]()#+\\-.!$|~<>])" +
         "|\\*\\*(.+?)\\*\\*" +
         "|(?<![\\w*])\\*(?!\\s)(.+?)(?<!\\s)\\*(?![\\w*])" +
-        "|\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)" +
+        "|!?\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)" +
         "|(https?://[^\\s<>)\\]]+)",
 )
 
@@ -249,7 +282,7 @@ fun AnnotatedString.Builder.appendTex(tex: String) {
 }
 
 @Composable
-fun MarkdownText(source: String, modifier: Modifier = Modifier) {
+fun MarkdownText(source: String, modifier: Modifier = Modifier, image: @Composable (Block.Image) -> Unit) {
     val blocks = remember(source) { parseMarkdown(source) }
     val palette = LocalPalette.current
     SelectionContainer(modifier) {
@@ -284,6 +317,7 @@ fun MarkdownText(source: String, modifier: Modifier = Modifier) {
                         .padding(vertical = 4.dp),
                 )
                 is Block.Table -> TableBlock(block, palette)
+                is Block.Image -> image(block)
                 Block.Rule -> androidx.compose.material3.HorizontalDivider(color = Ink.Line)
             }
         }

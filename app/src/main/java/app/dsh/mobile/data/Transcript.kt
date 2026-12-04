@@ -39,6 +39,9 @@ class Transcript {
     private var commitSeq: Long? = null
     private val pending = LinkedHashMap<String, Pending>()
 
+    /** Attachments of prompts sent from here, by the seq of their echo: their photos need no download. */
+    private val sent = HashMap<Long, List<AttachmentLabel>>()
+
     /** A prompt sent but not yet echoed, and the newest seq held when it went out. */
     private class Pending(val item: ChatItem.User, val afterSeq: Long)
 
@@ -215,8 +218,14 @@ class Transcript {
                 "user/message" -> {
                     val source = data["source"].obj()
                     if (source?.get("kind").str() != "user") continue
-                    source?.get("rpcId").str()?.let { unsent.remove(it); pending.remove(it) }
-                    items += ChatItem.User("user:$seq", contentText(data["content"]), contentAttachments(data["content"]))
+                    source?.get("rpcId").str()?.let { rpcId ->
+                        unsent.remove(rpcId)
+                        pending.remove(rpcId)?.let { if (it.item.attachments.isNotEmpty()) sent[seq] = it.item.attachments }
+                    }
+                    val stored = contentAttachments(data["content"])
+                    val local = sent[seq]?.takeIf { it.size == stored.size }
+                    val attachments = if (local == null) stored else stored.zip(local) { file, mine -> file.copy(local = mine.local) }
+                    items += ChatItem.User("user:$seq", contentText(data["content"]), attachments)
                 }
                 "assistant/message" -> {
                     val message = data["message"].obj() ?: continue
@@ -301,9 +310,10 @@ class Transcript {
         /** Image and file parts of a message, by the name the host stored them under. */
         fun contentAttachments(content: JsonElement?): List<AttachmentLabel> = content.arr().orEmpty().mapNotNull { part ->
             val block = part.obj() ?: return@mapNotNull null
-            val name = block["attachment"].obj()?.get("name").str()
+            val ref = block["attachment"].obj()
+            val name = ref?.get("name").str()
             when (block["type"].str()) {
-                "image" -> AttachmentLabel(name ?: "Image", image = true)
+                "image" -> AttachmentLabel(name ?: "Image", image = true, id = ref?.get("attachmentId").str())
                 "file" -> AttachmentLabel(name ?: "File", image = false)
                 else -> null
             }

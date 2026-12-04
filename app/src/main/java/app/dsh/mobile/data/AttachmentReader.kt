@@ -46,6 +46,17 @@ object AttachmentReader {
     }
 
     /**
+     * Decode an image, scaled down to at most [maxSide]. ImageDecoder applies
+     * the EXIF rotation, which a re-encoded JPEG does not carry.
+     */
+    fun decode(bytes: ByteArray, maxSide: Int): Bitmap =
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val scale = maxSide.toFloat() / maxOf(info.size.width, info.size.height)
+            if (scale < 1f) decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
+        }
+
+    /**
      * Keep an image the host accepts and that is not oversized; re-encode
      * anything else (HEIC, BMP, a 50 MP photo) as a JPEG of at most [MAX_SIDE].
      * An animated GIF is never re-encoded: that would drop its frames.
@@ -58,13 +69,8 @@ object AttachmentReader {
         if (longest <= 0) return Attachment(name, if (accepted) type else "application/octet-stream", bytes)
         if (accepted && (longest <= MAX_SIDE || type == "image/gif")) return Attachment(name, type, bytes)
 
-        // ImageDecoder applies the EXIF rotation, which the JPEG written below does not carry.
         val fitted = try {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val scale = MAX_SIDE.toFloat() / maxOf(info.size.width, info.size.height)
-                if (scale < 1f) decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
-            }
+            decode(bytes, MAX_SIDE)
         } catch (e: IOException) {
             throw IOException("Can't read $name as an image.", e)
         }

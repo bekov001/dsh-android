@@ -34,7 +34,7 @@ class Attachment(val name: String, val mediaType: String, val bytes: ByteArray) 
     /** The host takes these four as inline images; anything else is uploaded as a file. */
     val isImage: Boolean get() = mediaType in IMAGE_TYPES
 
-    val label: AttachmentLabel get() = AttachmentLabel(name, isImage)
+    val label: AttachmentLabel get() = AttachmentLabel(name, isImage, local = takeIf { isImage })
 
     companion object {
         val IMAGE_TYPES = setOf("image/png", "image/jpeg", "image/webp", "image/gif")
@@ -46,8 +46,18 @@ class Attachment(val name: String, val mediaType: String, val bytes: ByteArray) 
     }
 }
 
-/** How an attachment shows in a message bubble. */
-data class AttachmentLabel(val name: String, val image: Boolean)
+/**
+ * How an attachment shows in a message. An image's bytes come from [local]
+ * when it was sent from here, from the file at [path] on the computer when a
+ * reply shows one, else from the host's store by [id].
+ */
+data class AttachmentLabel(
+    val name: String,
+    val image: Boolean,
+    val id: String? = null,
+    val local: Attachment? = null,
+    val path: String? = null,
+)
 
 sealed interface ChatItem {
     val id: String

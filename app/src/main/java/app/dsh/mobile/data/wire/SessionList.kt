@@ -32,3 +32,7 @@ class SessionPageValue(val records: List<kotlinx.serialization.json.JsonObject> 
 /** The answer of `fileUploads/upload`: an opaque receipt valid for one prompt in the same session. */
 @Serializable
 class UploadValue(val receiptId: String)
+
+/** The answer of `session/attachment`: one stored image, base64-encoded. */
+@Serializable
+class ImageValue(val data: String)

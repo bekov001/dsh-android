@@ -103,6 +103,7 @@ fun App(model: AppViewModel = viewModel()) {
                     onSelectModel = model::selectModel,
                     voice = state.voice,
                     onTranscribe = model::transcribe,
+                    onImage = model::image,
                 )
             }
         }

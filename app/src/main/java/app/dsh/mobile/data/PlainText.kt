@@ -9,7 +9,7 @@ fun plainText(markdown: String): String = markdown
     .replace(Regex("(?m)^[ \\t]*\\|(.*?)\\|?[ \\t]*$")) { row -> row.groupValues[1].split('|').joinToString(" · ") { it.trim() } }
     .replace(Regex("(?m)^\\s{0,3}(#{1,6}|>|[-*+]|\\d+[.)])\\s+"), "")
     .replace(Regex("\\*\\*|__|`"), "")
-    .replace(Regex("\\[([^\\]]+)]\\([^)]*\\)"), "$1")
+    .replace(Regex("!?\\[([^\\]]+)]\\([^)]*\\)"), "$1")
     .replace(Regex("\\\\([\\\\`*_{}\\[\\]()#+\\-.!$|~<>])"), "$1")
     .replace(Regex("\\s+"), " ")
     .trim()

@@ -1,5 +1,6 @@
 package app.dsh.mobile
 
+import app.dsh.mobile.data.ChatItem
 import app.dsh.mobile.data.DshClient
 import app.dsh.mobile.data.Link
 import app.dsh.mobile.data.wire.Credential
@@ -8,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -85,6 +87,20 @@ class LiveHostTest {
             println("deep paging pages=$pages items=${shot.items.size} hasEarlier=${shot.hasEarlier}")
             assertTrue(!shot.hasEarlier || pages == 200)
         }
+
+        // Photos in history are fetched by id; only their size is printed.
+        for (target in candidates) {
+            val shot = withTimeout(30_000) { client.follow(target).first { it.items.isNotEmpty() } }
+            val photo = shot.items.filterIsInstance<ChatItem.User>().flatMap { it.attachments }.lastOrNull { it.image } ?: continue
+            val bytes = client.image(target, photo.id!!)
+            println("photo bytes=${bytes.size}")
+            assertTrue(bytes.isNotEmpty())
+            break
+        }
+
+        // A reply's images are read from the computer by path.
+        val picture = File("../docs/hero.png").canonicalFile
+        assertArrayEquals(picture.readBytes(), client.file(picture.path))
 
         // dsh-voice answers its status probe when the plugin is installed. A clip is sent only
         // when DSH_LIVE_VOICE names an audio file: that spends one call on the host's STT chain.

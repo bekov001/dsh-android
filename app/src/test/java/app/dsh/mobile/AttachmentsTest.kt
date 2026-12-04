@@ -52,7 +52,7 @@ class AttachmentsTest {
         val message = transcript.render().items.single() as ChatItem.User
         assertEquals("see these", message.text)
         assertEquals(
-            listOf(AttachmentLabel("cat.png", image = true), AttachmentLabel("notes.pdf", image = false), AttachmentLabel("Image", image = true)),
+            listOf(AttachmentLabel("cat.png", image = true, id = "a1"), AttachmentLabel("notes.pdf", image = false), AttachmentLabel("Image", image = true, id = "a3")),
             message.attachments,
         )
     }
@@ -64,5 +64,24 @@ class AttachmentsTest {
         val sent = transcript.render()
         assertEquals(listOf(AttachmentLabel("cat.png", image = true)), (sent.items.single() as ChatItem.User).attachments)
         assertTrue(sent.running)
+    }
+
+    @Test
+    fun `a sent photo keeps its local bytes once the host echoes it`() {
+        val transcript = Transcript()
+        val photo = Attachment("cat.png", "image/png", byteArrayOf(1))
+        transcript.optimistic("req-1", "", listOf(photo.label))
+        transcript.event(
+            json(
+                """{"type":"user/message","seq":5,"data":{"source":{"kind":"user","rpcId":"req-1"},"content":[
+                    {"type":"image","attachment":{"attachmentId":"a1","name":"cat.png"}}
+                ]}}""",
+            ) as JsonObject,
+        )
+        // Later renders must keep it too, after the pending prompt is gone.
+        repeat(2) {
+            val message = transcript.render().items.single() as ChatItem.User
+            assertEquals(listOf(AttachmentLabel("cat.png", image = true, id = "a1", local = photo)), message.attachments)
+        }
     }
 }

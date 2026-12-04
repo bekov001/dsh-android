@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import app.dsh.mobile.data.Agent
 import app.dsh.mobile.data.AgentStore
 import app.dsh.mobile.data.Attachment
+import app.dsh.mobile.data.AttachmentLabel
 import app.dsh.mobile.data.ChatItem
 import app.dsh.mobile.data.ChatSnapshot
 import app.dsh.mobile.data.DemoApi
@@ -22,6 +23,7 @@ import app.dsh.mobile.data.previewOf
 import app.dsh.mobile.data.wire.UnpairedException
 import app.dsh.mobile.ui.Accent
 import app.dsh.mobile.ui.ThemeMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
@@ -130,6 +132,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** One dictation take as text, or null after showing why it failed. */
     suspend fun transcribe(audio: ByteArray, mimeType: String): Transcription? =
         runCatching { api.transcribe(audio, mimeType) }.onFailure(::fail).getOrNull()
+
+    /** An image of the open chat, or null when the host can't give it; the chat then shows a placeholder. */
+    suspend fun image(file: AttachmentLabel): ByteArray? {
+        val chat = ui.value.screen as? Screen.Chat ?: return null
+        return try {
+            file.path?.let { api.file(it) } ?: file.id?.let { api.image(chat.sessionId, it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     fun connect(url: String) {
         ui.update { it.copy(connecting = true, error = null) }
@@ -251,7 +265,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     snapshot.items.lastOrNull { it is ChatItem.Assistant || it is ChatItem.User }?.let { last ->
                         val text = when (last) {
                             is ChatItem.Assistant -> last.text
-                            is ChatItem.User -> last.text.ifBlank { last.attachments.joinToString { file -> file.name } }
+                            is ChatItem.User -> last.text.ifBlank { last.attachments.joinToString { file -> if (file.image) "Photo" else file.name } }
                             else -> ""
                         }
                         store.update(sessionId) { it.copy(preview = previewOf(text)) }
