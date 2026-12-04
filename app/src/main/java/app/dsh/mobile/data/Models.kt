@@ -71,12 +71,30 @@ sealed interface ChatItem {
 
 enum class ToolState { Running, Done, Failed }
 
-/** What the host reports about one session while it is followed; [model] is where its next request goes. */
+/**
+ * What the host reports about one session while it is followed; [model] is
+ * where its next request goes. [turnSince] and [compactingSince] are the
+ * computer's clock, null when no turn or compaction runs or its start is not loaded.
+ */
 data class ChatSnapshot(
     val items: List<ChatItem>,
     val running: Boolean,
     val hasEarlier: Boolean = false,
     val model: ModelSelection? = null,
+    val turnSince: Long? = null,
+    val compactingSince: Long? = null,
 )
+
+/** A run time such as `5s`, `2m 3s` or `1h 0m 7s`. */
+fun duration(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    val hours = total / 3600
+    val minutes = total / 60 % 60
+    return buildString {
+        if (hours > 0) append("${hours}h ")
+        if (total >= 60) append("${minutes}m ")
+        append("${total % 60}s")
+    }
+}
 
 enum class Link { Offline, Connecting, Online }

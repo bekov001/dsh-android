@@ -57,7 +57,7 @@ class DemoApi : DshApi {
     override suspend fun send(sessionId: String, text: String, attachments: List<Attachment>) {
         val flow = chat(sessionId)
         val stamp = System.nanoTime()
-        flow.update { it.copy(items = it.items + ChatItem.User("u$stamp", text, attachments.map { file -> file.label }), running = true) }
+        flow.update { it.copy(items = it.items + ChatItem.User("u$stamp", text, attachments.map { file -> file.label }), running = true, turnSince = System.currentTimeMillis()) }
         delay(500)
         flow.update { it.copy(items = it.items + ChatItem.Thinking("t$stamp", "The demo has no model behind it, so answer with a canned note.")) }
         delay(400)

@@ -42,6 +42,7 @@ import app.dsh.mobile.data.AttachmentLabel
 import app.dsh.mobile.data.AttachmentReader
 import app.dsh.mobile.data.ModelCatalog
 import app.dsh.mobile.data.ModelSelection
+import app.dsh.mobile.data.duration
 import app.dsh.mobile.data.modelLabel
 import app.dsh.mobile.data.PendingQuestion
 import app.dsh.mobile.data.QuestionAnswer
@@ -266,10 +267,31 @@ private fun Transcript(chat: ChatSnapshot, onLoadEarlier: () -> Unit, onImage: I
             }
         }
         item(key = "tail") {
-            if (chat.running && tail !is ChatItem.Assistant) {
-                CircularProgressIndicator(color = Ink.Muted, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-            } else Spacer(Modifier.size(1.dp))
+            if (chat.running || chat.compactingSince != null) WorkingRow(chat) else Spacer(Modifier.size(1.dp))
         }
+    }
+}
+
+/** What the agent is busy with and for how long, under the newest message. */
+@Composable
+private fun WorkingRow(chat: ChatSnapshot) {
+    val compacting = chat.compactingSince != null
+    val since = chat.compactingSince ?: chat.turnSince
+    var now by remember(since) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(since) {
+        while (since != null) {
+            delay(1000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val time = since?.let { duration(now - it) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        CircularProgressIndicator(color = Ink.Muted, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+        Text(
+            (if (compacting) "Compacting context" else "Working") + (if (time == null) "…" else " for $time"),
+            color = Ink.Muted,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 

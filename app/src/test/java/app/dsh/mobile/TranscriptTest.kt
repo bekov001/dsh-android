@@ -3,6 +3,7 @@ package app.dsh.mobile
 import app.dsh.mobile.data.ChatItem
 import app.dsh.mobile.data.ToolState
 import app.dsh.mobile.data.Transcript
+import app.dsh.mobile.data.duration
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -208,5 +209,31 @@ class TranscriptTest {
         assertEquals("model down", (shot.items.last() as ChatItem.Notice).text)
         assertFalse(shot.hasEarlier)
         assertEquals(2L, transcript.firstSeq)
+    }
+
+    @Test
+    fun `a compaction shows its start time while it runs and what it folded away after`() {
+        val transcript = Transcript()
+        transcript.event(json("""{"type":"turn/start","seq":1,"time":1000,"data":{"turn":1}}"""))
+        transcript.event(json("""{"type":"compaction/start","seq":2,"time":5000,"data":{"compactionId":"c","turn":1}}"""))
+        var shot = transcript.render()
+        assertEquals(1000L, shot.turnSince)
+        assertEquals(5000L, shot.compactingSince)
+
+        transcript.event(json("""{"type":"compaction/summary","seq":3,"time":6000,"data":{"compactionId":"c","shadowedSeqs":[7,8,9],"shadowedTokenCount":91768}}"""))
+        transcript.event(json("""{"type":"user/message","seq":4,"data":{"content":[],"source":{"kind":"compact-checkpoint","compactionId":"c"}},"surfaceOp":"append"}"""))
+        transcript.event(json("""{"type":"compaction/end","seq":5,"time":7000,"data":{"compactionId":"c","turn":1}}"""))
+        shot = transcript.render()
+        assertEquals("Context compacted · 3 items, ~91,768 tokens", (shot.items.single() as ChatItem.Notice).text)
+        assertEquals(null, shot.compactingSince)
+        assertEquals(1000L, shot.turnSince)
+
+        transcript.event(json("""{"type":"turn/end","seq":6,"time":8000,"data":{"turn":1,"reason":{"kind":"completed"}}}"""))
+        assertEquals(null, transcript.render().turnSince)
+    }
+
+    @Test
+    fun `durations read like the web UI`() {
+        assertEquals(listOf("0s", "59s", "2m 3s", "1h 0m 7s"), listOf(-5L, 59_900L, 123_000L, 3_607_000L).map(::duration))
     }
 }
