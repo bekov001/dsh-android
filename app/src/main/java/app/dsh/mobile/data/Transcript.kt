@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
+import java.util.Locale
 import java.util.TreeMap
 
 internal fun JsonElement?.obj(): JsonObject? = this as? JsonObject
@@ -38,6 +39,9 @@ class Transcript {
     private var live: Live? = null
     private var commitSeq: Long? = null
     private val pending = LinkedHashMap<String, Pending>()
+
+    /** Attachments of prompts sent from here, by the seq of their echo: their photos need no download. */
+    private val sent = HashMap<Long, List<AttachmentLabel>>()
 
     /** A prompt sent but not yet echoed, and the newest seq held when it went out. */
     private class Pending(val item: ChatItem.User, val afterSeq: Long)
@@ -198,6 +202,9 @@ class Transcript {
         val unsent = LinkedHashMap(pending)
         var turnOpen = false
         var turnSeq = 0L
+        var turnSince: Long? = null
+        var compactingSince: Long? = null
+        val summaries = HashMap<String, JsonObject>()
         fun tool(callId: String, name: String, arguments: String?) {
             if (callId in tools) return
             if (name == "notify_user") {
@@ -214,9 +221,18 @@ class Transcript {
             when (event["type"].str()) {
                 "user/message" -> {
                     val source = data["source"].obj()
+                    if (source?.get("kind").str() == "compact-checkpoint") {
+                        items += ChatItem.Notice("compact:$seq", compactionText(summaries[source?.get("compactionId").str()]))
+                    }
                     if (source?.get("kind").str() != "user") continue
-                    source?.get("rpcId").str()?.let { unsent.remove(it); pending.remove(it) }
-                    items += ChatItem.User("user:$seq", contentText(data["content"]), contentAttachments(data["content"]))
+                    source?.get("rpcId").str()?.let { rpcId ->
+                        unsent.remove(rpcId)
+                        pending.remove(rpcId)?.let { if (it.item.attachments.isNotEmpty()) sent[seq] = it.item.attachments }
+                    }
+                    val stored = contentAttachments(data["content"])
+                    val local = sent[seq]?.takeIf { it.size == stored.size }
+                    val attachments = if (local == null) stored else stored.zip(local) { file, mine -> file.copy(local = mine.local) }
+                    items += ChatItem.User("user:$seq", contentText(data["content"]), attachments)
                 }
                 "assistant/message" -> {
                     val message = data["message"].obj() ?: continue
@@ -253,12 +269,20 @@ class Transcript {
                     }
                     items[at] = ChatItem.Notice(items[at].id, (items[at] as ChatItem.Notice).text.replace("Waiting for approval on your computer", "Approval $outcome"))
                 }
+                "compaction/start" -> compactingSince = event["time"].long()
+                "compaction/summary" -> data["compactionId"].str()?.let { summaries[it] = data }
+                "compaction/end" -> compactingSince = null
                 "turn/start" -> {
                     turnOpen = true
                     turnSeq = seq
+                    turnSince = event["time"].long()
+                    compactingSince = null
                 }
                 "turn/end" -> {
                     turnOpen = false
+                    turnSince = null
+                    // A host that died while compacting never wrote the end.
+                    compactingSince = null
                     // A turn stopped before it wrote its prompt drops the prompt, so no
                     // user/message ever echoes it. Show it here instead of leaving it
                     // pending, which kept the chat looking busy.
@@ -283,11 +307,17 @@ class Transcript {
             }
         }
         unsent.values.forEach { items += it.item }
-        return ChatSnapshot(items, running = turnOpen || live != null || unsent.isNotEmpty(), hasEarlier = more)
+        return ChatSnapshot(
+            items,
+            running = turnOpen || live != null || unsent.isNotEmpty(),
+            hasEarlier = more,
+            turnSince = turnSince,
+            compactingSince = compactingSince,
+        )
     }
 
     private companion object {
-        val KEPT = setOf("user/message", "assistant/message", "tool/call", "tool/result", "turn/start", "turn/end", "approval/asked", "approval/decided")
+        val KEPT = setOf("user/message", "assistant/message", "tool/call", "tool/result", "turn/start", "turn/end", "approval/asked", "approval/decided", "compaction/start", "compaction/summary", "compaction/end")
         val lenient = Json { ignoreUnknownKeys = true }
 
         fun TreeMap<Long, JsonObject>.lastKey0(): Long? = if (isEmpty()) null else lastKey()
@@ -301,12 +331,20 @@ class Transcript {
         /** Image and file parts of a message, by the name the host stored them under. */
         fun contentAttachments(content: JsonElement?): List<AttachmentLabel> = content.arr().orEmpty().mapNotNull { part ->
             val block = part.obj() ?: return@mapNotNull null
-            val name = block["attachment"].obj()?.get("name").str()
+            val ref = block["attachment"].obj()
+            val name = ref?.get("name").str()
             when (block["type"].str()) {
-                "image" -> AttachmentLabel(name ?: "Image", image = true)
+                "image" -> AttachmentLabel(name ?: "Image", image = true, id = ref?.get("attachmentId").str())
                 "file" -> AttachmentLabel(name ?: "File", image = false)
                 else -> null
             }
+        }
+
+        /** What a compaction folded away, as far as its summary event is loaded. */
+        fun compactionText(summary: JsonObject?): String {
+            val count = summary?.get("shadowedSeqs").arr()?.size ?: return "Context compacted"
+            val tokens = summary?.get("shadowedTokenCount").long() ?: return "Context compacted · $count items"
+            return "Context compacted · $count items, ~${String.format(Locale.US, "%,d", tokens)} tokens"
         }
 
         /** A short human hint from a tool's JSON arguments: its first string value. */

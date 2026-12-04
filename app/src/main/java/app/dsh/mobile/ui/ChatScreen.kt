@@ -42,6 +42,7 @@ import app.dsh.mobile.data.AttachmentLabel
 import app.dsh.mobile.data.AttachmentReader
 import app.dsh.mobile.data.ModelCatalog
 import app.dsh.mobile.data.ModelSelection
+import app.dsh.mobile.data.duration
 import app.dsh.mobile.data.modelLabel
 import app.dsh.mobile.data.PendingQuestion
 import app.dsh.mobile.data.QuestionAnswer
@@ -94,6 +95,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,10 +125,13 @@ fun ChatScreen(
     onSelectModel: (ModelSelection) -> Unit = {},
     voice: Boolean = false,
     onTranscribe: suspend (ByteArray, String) -> Transcription? = { _, _ -> null },
+    onImage: ImageLoader = { null },
 ) {
     val model = chat?.model
     val modelText = model?.let { modelLabel(it, models) }
     var picking by rememberSaveable { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf<AttachmentLabel?>(null) }
+    viewing?.let { photo -> PhotoViewer(photo, onImage, onClose = { viewing = null }) }
     Column(Modifier.fillMaxSize().background(Ink.Bg).systemBarsPadding().imePadding()) {
         // Back and ⋮ sit the same distance from their edges.
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -170,7 +175,7 @@ fun ChatScreen(
                     color = Ink.Muted, strokeWidth = 2.dp, modifier = Modifier.align(Alignment.Center).size(24.dp),
                 )
                 chat == null -> Text(error.orEmpty(), color = Ink.Danger, modifier = Modifier.align(Alignment.Center).padding(32.dp))
-                else -> Transcript(chat, onLoadEarlier)
+                else -> Transcript(chat, onLoadEarlier, onImage, onView = { viewing = it })
             }
         }
         if (chat != null && error != null) {
@@ -189,12 +194,13 @@ fun ChatScreen(
             onProblem = onProblem,
             voice = voice,
             onTranscribe = onTranscribe,
+            onView = { viewing = it },
         )
     }
 }
 
 @Composable
-private fun Transcript(chat: ChatSnapshot, onLoadEarlier: () -> Unit) {
+private fun Transcript(chat: ChatSnapshot, onLoadEarlier: () -> Unit, onImage: ImageLoader, onView: (AttachmentLabel) -> Unit) {
     val list = rememberLazyListState()
     // Stay pinned to the newest message until the reader scrolls away from it.
     // Growth alone must not unpin: a longer list can scroll forward again
@@ -234,7 +240,11 @@ private fun Transcript(chat: ChatSnapshot, onLoadEarlier: () -> Unit) {
         items(chat.items, key = { it.id }) { item ->
             when (item) {
                 is ChatItem.User -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (file in item.attachments) AttachmentChip(file)
+                    val (photos, files) = item.attachments.partition { it.image }
+                    for (row in photos.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (photo in row) PhotoThumbnail(photo, if (photos.size == 1) 220.dp else 140.dp, onImage) { onView(photo) }
+                    }
+                    for (file in files) AttachmentChip(file)
                     if (item.text.isNotEmpty()) SelectionContainer {
                         Text(
                             item.text,
@@ -244,7 +254,11 @@ private fun Transcript(chat: ChatSnapshot, onLoadEarlier: () -> Unit) {
                     }
                 }
                 is ChatItem.Assistant -> Column(Modifier.fillMaxWidth()) {
-                    MarkdownText(item.text, Modifier.fillMaxWidth())
+                    MarkdownText(item.text, Modifier.fillMaxWidth()) { image ->
+                        // The message is part of the id: an agent may write a new picture to the same path.
+                        val file = AttachmentLabel(image.alt, image = true, id = "${item.id} ${image.path}", path = image.path)
+                        ReplyImage(file, onImage) { onView(file) }
+                    }
                     replies[item.id]?.let { reply -> CopyButton({ reply }, "Copy message", Modifier.offset(x = (-8).dp)) }
                 }
                 is ChatItem.Thinking -> ThinkingRow(item)
@@ -253,10 +267,31 @@ private fun Transcript(chat: ChatSnapshot, onLoadEarlier: () -> Unit) {
             }
         }
         item(key = "tail") {
-            if (chat.running && tail !is ChatItem.Assistant) {
-                CircularProgressIndicator(color = Ink.Muted, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-            } else Spacer(Modifier.size(1.dp))
+            if (chat.running || chat.compactingSince != null) WorkingRow(chat) else Spacer(Modifier.size(1.dp))
         }
+    }
+}
+
+/** What the agent is busy with and for how long, under the newest message. */
+@Composable
+private fun WorkingRow(chat: ChatSnapshot) {
+    val compacting = chat.compactingSince != null
+    val since = chat.compactingSince ?: chat.turnSince
+    var now by remember(since) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(since) {
+        while (since != null) {
+            delay(1000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val time = since?.let { duration(now - it) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        CircularProgressIndicator(color = Ink.Muted, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+        Text(
+            (if (compacting) "Compacting context" else "Working") + (if (time == null) "…" else " for $time"),
+            color = Ink.Muted,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
@@ -310,6 +345,22 @@ private fun ToolRow(item: ChatItem.Tool) {
     }
 }
 
+/** A photo above the draft, with a button to take it out. */
+@Composable
+private fun DraftPhoto(file: AttachmentLabel, onOpen: () -> Unit, onRemove: () -> Unit) {
+    Box {
+        PhotoThumbnail(file, 80.dp, load = { null }, onOpen = onOpen)
+        Box(
+            Modifier.align(Alignment.TopEnd).size(36.dp).clip(CircleShape).clickable(onClickLabel = "Remove ${file.name}", onClick = onRemove),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(22.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Close, "Remove ${file.name}", tint = Color.White, modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
+
 /** One attachment as a pill: in a sent bubble, or removable above the draft. */
 @Composable
 private fun AttachmentChip(file: AttachmentLabel, onRemove: (() -> Unit)? = null) {
@@ -344,6 +395,7 @@ private fun Composer(
     onProblem: (String) -> Unit,
     voice: Boolean,
     onTranscribe: suspend (ByteArray, String) -> Transcription?,
+    onView: (AttachmentLabel) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -473,7 +525,10 @@ private fun Composer(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                attachments.forEachIndexed { index, file -> AttachmentChip(file.label) { attachments.removeAt(index) } }
+                attachments.forEach { file ->
+                    if (file.isImage) DraftPhoto(file.label, onOpen = { onView(file.label) }, onRemove = { attachments.remove(file) })
+                    else AttachmentChip(file.label) { attachments.remove(file) }
+                }
             }
         }
         if (take != Take.Idle) {

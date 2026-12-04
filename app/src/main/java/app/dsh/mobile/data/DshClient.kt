@@ -2,6 +2,7 @@ package app.dsh.mobile.data
 
 import app.dsh.mobile.data.wire.Credential
 import app.dsh.mobile.data.wire.CredentialVault
+import app.dsh.mobile.data.wire.ImageValue
 import app.dsh.mobile.data.wire.Mux
 import app.dsh.mobile.data.wire.RemoteException
 import app.dsh.mobile.data.wire.Rpc
@@ -36,9 +37,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -201,7 +204,7 @@ class DshClient(
         val request = buildJsonObject {
             put("request", buildJsonObject {
                 put("address", address(sessionId))
-                put("maxMessages", PAGE)
+                historyWindow()
                 put("assistantStream", true)
             })
         }
@@ -244,7 +247,7 @@ class DshClient(
                 put("address", address(sessionId))
                 put("throughSeq", transcript.cursor)
                 put("beforeSeq", before)
-                put("maxMessages", PAGE)
+                historyWindow()
             })
         }
         val page = online { rpc.call("session/page", request, SessionPageValue.serializer()) } ?: return
@@ -294,6 +297,30 @@ class DshClient(
         }
         return rpc.call("fileUploads/upload", request, UploadValue.serializer())?.receiptId
             ?: throw IOException("The computer did not accept ${file.name}.")
+    }
+
+    override suspend fun image(sessionId: String, attachmentId: String): ByteArray {
+        val request = buildJsonObject {
+            put("request", buildJsonObject {
+                put("sessionId", sessionId)
+                put("attachmentId", attachmentId)
+            })
+        }
+        val value = online { rpc.call("session/attachment", request, ImageValue.serializer()) } ?: throw IOException("The computer sent no image.")
+        return withContext(Dispatchers.Default) { Base64.getDecoder().decode(value.data) }
+    }
+
+    /** `GET /api/file`, the route the web UI shows local images from. */
+    override suspend fun file(path: String): ByteArray {
+        val held = credential()
+        val url = held.url("/api/file").toHttpUrl().newBuilder().addQueryParameter("path", path).build()
+        return online {
+            http.execute(Request.Builder().url(url).signed(held).build()).use { response ->
+                if (response.code == 401) throw UnpairedException()
+                if (!response.isSuccessful) throw RemoteException("http-${response.code}", "The computer can't show this file (${response.code}).")
+                withContext(Dispatchers.IO) { response.body!!.bytes() }
+            }
+        }
     }
 
     override suspend fun models(): ModelCatalog =
@@ -376,6 +403,15 @@ class DshClient(
         online { rpc.call("session/cancel", buildJsonObject { put("request", buildJsonObject { put("sessionId", sessionId) }) }) }
     }
 
+    /** At least [PAGE] messages, reaching back to the start of a turn: a page cut inside a long turn would look idle. */
+    private fun JsonObjectBuilder.historyWindow() {
+        put("maxMessages", MAX_PAGE)
+        put("turnWindow", buildJsonObject {
+            put("minMessages", PAGE)
+            put("minTurns", 1)
+        })
+    }
+
     private fun address(sessionId: String) = buildJsonObject { put("kind", "session"); put("sessionId", sessionId) }
 
     /** Run a call and let its outcome set the link state the home screen shows. */
@@ -422,6 +458,7 @@ class DshClient(
             .sortedByDescending { it.sessions.first().updatedAt }
 
         private const val PAGE = 40
+        private const val MAX_PAGE = 500
         private val BACKOFF_MS = longArrayOf(500, 1000, 2000, 4000, 8000, 10000)
     }
 }

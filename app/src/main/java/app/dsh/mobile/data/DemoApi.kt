@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import java.io.IOException
 
 /**
  * A made-up host held in memory, behind "Try the demo" on the connect screen:
@@ -56,7 +57,7 @@ class DemoApi : DshApi {
     override suspend fun send(sessionId: String, text: String, attachments: List<Attachment>) {
         val flow = chat(sessionId)
         val stamp = System.nanoTime()
-        flow.update { it.copy(items = it.items + ChatItem.User("u$stamp", text, attachments.map { file -> file.label }), running = true) }
+        flow.update { it.copy(items = it.items + ChatItem.User("u$stamp", text, attachments.map { file -> file.label }), running = true, turnSince = System.currentTimeMillis()) }
         delay(500)
         flow.update { it.copy(items = it.items + ChatItem.Thinking("t$stamp", "The demo has no model behind it, so answer with a canned note.")) }
         delay(400)
@@ -69,6 +70,11 @@ class DemoApi : DshApi {
         }
         flow.update { it.copy(running = false) }
     }
+
+    /** Photos sent in the demo are shown from the phone; the made-up host stores none. */
+    override suspend fun image(sessionId: String, attachmentId: String): ByteArray = throw IOException("No such photo in the demo.")
+
+    override suspend fun file(path: String): ByteArray = throw IOException("No files in the demo.")
 
     override suspend fun cancel(sessionId: String) = chat(sessionId).update {
         if (!it.running) it else it.copy(items = it.items + ChatItem.Notice("stop${System.nanoTime()}", "Stopped"), running = false)

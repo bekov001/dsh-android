@@ -34,7 +34,7 @@ class Attachment(val name: String, val mediaType: String, val bytes: ByteArray) 
     /** The host takes these four as inline images; anything else is uploaded as a file. */
     val isImage: Boolean get() = mediaType in IMAGE_TYPES
 
-    val label: AttachmentLabel get() = AttachmentLabel(name, isImage)
+    val label: AttachmentLabel get() = AttachmentLabel(name, isImage, local = takeIf { isImage })
 
     companion object {
         val IMAGE_TYPES = setOf("image/png", "image/jpeg", "image/webp", "image/gif")
@@ -46,8 +46,18 @@ class Attachment(val name: String, val mediaType: String, val bytes: ByteArray) 
     }
 }
 
-/** How an attachment shows in a message bubble. */
-data class AttachmentLabel(val name: String, val image: Boolean)
+/**
+ * How an attachment shows in a message. An image's bytes come from [local]
+ * when it was sent from here, from the file at [path] on the computer when a
+ * reply shows one, else from the host's store by [id].
+ */
+data class AttachmentLabel(
+    val name: String,
+    val image: Boolean,
+    val id: String? = null,
+    val local: Attachment? = null,
+    val path: String? = null,
+)
 
 sealed interface ChatItem {
     val id: String
@@ -61,12 +71,30 @@ sealed interface ChatItem {
 
 enum class ToolState { Running, Done, Failed }
 
-/** What the host reports about one session while it is followed; [model] is where its next request goes. */
+/**
+ * What the host reports about one session while it is followed; [model] is
+ * where its next request goes. [turnSince] and [compactingSince] are the
+ * computer's clock, null when no turn or compaction runs or its start is not loaded.
+ */
 data class ChatSnapshot(
     val items: List<ChatItem>,
     val running: Boolean,
     val hasEarlier: Boolean = false,
     val model: ModelSelection? = null,
+    val turnSince: Long? = null,
+    val compactingSince: Long? = null,
 )
+
+/** A run time such as `5s`, `2m 3s` or `1h 0m 7s`. */
+fun duration(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    val hours = total / 3600
+    val minutes = total / 60 % 60
+    return buildString {
+        if (hours > 0) append("${hours}h ")
+        if (total >= 60) append("${minutes}m ")
+        append("${total % 60}s")
+    }
+}
 
 enum class Link { Offline, Connecting, Online }

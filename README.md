@@ -51,7 +51,7 @@ A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/de
 - **Model per chat.** The chat header shows the model a chat runs on. Switch it, and its reasoning effort, from the chat's ⋮ menu; the list is every model your DSH can route to, grouped by provider.
 - **Dictation.** With the message field empty, the send button turns into a mic. Speak, tap done, and the text lands in the field, ready to edit and send. Speech to text runs on your computer through the [dsh-voice](https://github.com/GooDAnDReaDY/dsh-voice) plugin, so its keys and local engines stay there; the phone only records (AAC, about 4 KB a second). The mic shows up only when the plugin answers.
 - **Faces and colours.** Each pinned chat gets a random face; tap the face while naming it for another. Settings has the theme and an accent colour for buttons and links.
-- **Attachments.** `+` adds files, gallery photos or a new photo from the camera, and pasting an image or a file into the message field attaches it too. Images reach the model as images; other files are uploaded to the host.
+- **Attachments.** `+` adds files, gallery photos or a new photo from the camera, and pasting an image or a file into the message field attaches it too. Images reach the model as images; other files are uploaded to the host. Photos you send and local images in replies show in the chat; tap one to zoom.
 - **Pair once.** Paste or scan the pairing link from DSH Remote access. The device credential is encrypted at rest with an Android Keystore key.
 - **Demo mode.** "Try the demo" on the first screen runs the full UI on built-in sample data so you can inspect it before pairing.
 
