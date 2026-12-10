@@ -104,6 +104,7 @@ import androidx.core.content.FileProvider
 import app.dsh.mobile.data.Agent
 import app.dsh.mobile.data.ChatItem
 import app.dsh.mobile.data.ChatSnapshot
+import app.dsh.mobile.data.Link
 import app.dsh.mobile.data.ToolState
 import java.io.File
 
@@ -126,6 +127,8 @@ fun ChatScreen(
     voice: Boolean = false,
     onTranscribe: suspend (ByteArray, String) -> Transcription? = { _, _ -> null },
     onImage: ImageLoader = { null },
+    live: Boolean = true,
+    link: Link = Link.Online,
 ) {
     val model = chat?.model
     val modelText = model?.let { modelLabel(it, models) }
@@ -166,14 +169,30 @@ fun ChatScreen(
                 )
             }
         }
+        if (chat != null) linkNotice(live, link)?.let { (dot, text) ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+                Spacer(Modifier.width(10.dp))
+                Text(text, color = Ink.Muted, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
         if (picking) {
             ModelSheet(catalog = models, current = model, onPick = onSelectModel, onDismiss = { picking = false })
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                chat == null && error == null -> CircularProgressIndicator(
-                    color = Ink.Muted, strokeWidth = 2.dp, modifier = Modifier.align(Alignment.Center).size(24.dp),
-                )
+                chat == null && error == null -> Column(
+                    Modifier.align(Alignment.Center).padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    CircularProgressIndicator(color = Ink.Muted, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                    Text(
+                        if (link == Link.Offline) "Can't reach your computer. Retrying…" else "Connecting to your computer…",
+                        color = Ink.Muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 chat == null -> Text(error.orEmpty(), color = Ink.Danger, modifier = Modifier.align(Alignment.Center).padding(32.dp))
                 else -> Transcript(chat, onLoadEarlier, onImage, onView = { viewing = it })
             }
@@ -270,6 +289,14 @@ private fun Transcript(chat: ChatSnapshot, onLoadEarlier: () -> Unit, onImage: I
             if (chat.running || chat.compactingSince != null) WorkingRow(chat) else Spacer(Modifier.size(1.dp))
         }
     }
+}
+
+/** Why the chat on screen may be out of date, with its status dot colour; null while it is live. */
+@Composable
+private fun linkNotice(live: Boolean, link: Link): Pair<Color, String>? = when {
+    link == Link.Offline -> Ink.Danger to if (live) "Can't reach your computer. Retrying…" else "Offline. Showing saved messages."
+    !live -> Ink.Avatars[2] to "Connecting… Showing saved messages."
+    else -> null
 }
 
 /** What the agent is busy with and for how long, under the newest message. */

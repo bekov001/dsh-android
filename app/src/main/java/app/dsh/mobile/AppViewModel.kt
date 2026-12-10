@@ -7,6 +7,7 @@ import app.dsh.mobile.data.Agent
 import app.dsh.mobile.data.AgentStore
 import app.dsh.mobile.data.Attachment
 import app.dsh.mobile.data.AttachmentLabel
+import app.dsh.mobile.data.ChatCache
 import app.dsh.mobile.data.ChatItem
 import app.dsh.mobile.data.ChatSnapshot
 import app.dsh.mobile.data.DemoApi
@@ -24,6 +25,7 @@ import app.dsh.mobile.data.wire.UnpairedException
 import app.dsh.mobile.ui.Accent
 import app.dsh.mobile.ui.ThemeMode
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
@@ -34,6 +36,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface Screen {
     data object Connect : Screen
@@ -48,6 +51,8 @@ data class UiState(
     val error: String? = null,
     val folders: List<Folder>? = null,
     val chat: ChatSnapshot? = null,
+    /** [chat] came from the host; false while it shows the messages saved on the phone, or nothing yet. */
+    val live: Boolean = false,
     val questions: List<PendingQuestion> = emptyList(),
     val demo: Boolean = false,
     val notifications: Boolean = false,
@@ -75,6 +80,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val link: StateFlow<Link> = host.flatMapLatest { it.link }.stateIn(viewModelScope, SharingStarted.Eagerly, real.link.value)
+
+    /** One file write at a time, off the main thread; a write outlives the chat that asked for it. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val disk = Dispatchers.IO.limitedParallelism(1)
 
     private val ui = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = ui
@@ -243,11 +252,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun rename(sessionId: String, name: String) = store.update(sessionId) { it.copy(name = name.trim().ifEmpty { it.name }) }
 
-    fun unpin(sessionId: String) = store.remove(sessionId)
+    fun unpin(sessionId: String) {
+        if (host.value === real) viewModelScope.launch(disk) { dsh.chats.remove(sessionId) }
+        store.remove(sessionId)
+    }
 
     fun open(sessionId: String) {
         following?.cancel()
-        ui.update { it.copy(screen = Screen.Chat(sessionId), chat = null, questions = emptyList(), error = null) }
+        ui.update { it.copy(screen = Screen.Chat(sessionId), chat = null, live = false, questions = emptyList(), error = null) }
+        // The demo's chats are made up on the spot, so only the paired host's are saved.
+        val saving = host.value === real
         store.update(sessionId) { it.copy(unread = false) }
         dsh.openChat = sessionId
         Notifier.clear(dsh, sessionId)
@@ -255,13 +269,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // The plugin may have been installed since the last check.
         if (!ui.value.voice) checkVoice()
         following = viewModelScope.launch {
+            // Show the saved messages at once; the host's transcript replaces them when it arrives.
+            if (saving) launch {
+                val saved = withContext(disk) { dsh.chats.load(sessionId) } ?: return@launch
+                ui.update { if (it.screen == Screen.Chat(sessionId) && !it.live) it.copy(chat = saved) else it }
+            }
             launch { api.questions(sessionId).collect { asked -> ui.update { it.copy(questions = asked) } } }
             // Keeps the shared control stream open while a chat is on screen, so new questions show up.
             launch { api.events.collect { } }
+            var kept: List<ChatCache.Saved.Item>? = null
             api.follow(sessionId)
                 .catch { e -> fail(e) }
                 .collect { snapshot ->
-                    ui.update { it.copy(chat = snapshot) }
+                    ui.update { it.copy(chat = snapshot, live = true) }
+                    // Most snapshots are a reply growing; the saved list changes only when a message is done.
+                    val keep = ChatCache.keep(snapshot.items)
+                    if (saving && keep.isNotEmpty() && keep != kept) {
+                        kept = keep
+                        viewModelScope.launch(disk) { dsh.chats.save(sessionId, keep) }
+                    }
                     snapshot.items.lastOrNull { it is ChatItem.Assistant || it is ChatItem.User }?.let { last ->
                         val text = when (last) {
                             is ChatItem.Assistant -> last.text
@@ -283,7 +309,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun back() {
         following?.cancel()
         dsh.openChat = null
-        ui.update { it.copy(screen = Screen.Home, chat = null, questions = emptyList(), error = null) }
+        ui.update { it.copy(screen = Screen.Home, chat = null, live = false, questions = emptyList(), error = null) }
     }
 
     fun send(text: String, attachments: List<Attachment> = emptyList()) {
