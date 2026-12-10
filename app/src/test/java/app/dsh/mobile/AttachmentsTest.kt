@@ -14,6 +14,8 @@ import org.junit.Test
 class AttachmentsTest {
     private fun json(text: String) = Json.parseToJsonElement(text)
 
+    private fun ref(text: String) = json(text) as JsonObject
+
     @Test
     fun `a prompt carries text, inline images and uploaded files in the order they were added`() {
         val photo = Attachment("cat.png", "image/png", byteArrayOf(1, 2, 3))
@@ -37,7 +39,7 @@ class AttachmentsTest {
     }
 
     @Test
-    fun `a stored message shows its attachments by name, without placeholder text`() {
+    fun `a stored message shows its attachments by name and keeps each image's stored reference`() {
         val transcript = Transcript()
         transcript.event(
             json(
@@ -52,7 +54,11 @@ class AttachmentsTest {
         val message = transcript.render().items.single() as ChatItem.User
         assertEquals("see these", message.text)
         assertEquals(
-            listOf(AttachmentLabel("cat.png", image = true, id = "a1"), AttachmentLabel("notes.pdf", image = false), AttachmentLabel("Image", image = true, id = "a3")),
+            listOf(
+                AttachmentLabel("cat.png", image = true, id = "a1", ref = ref("""{"attachmentId":"a1","mediaType":"image/png","bytes":10,"name":"cat.png"}""")),
+                AttachmentLabel("notes.pdf", image = false),
+                AttachmentLabel("Image", image = true, id = "a3", ref = ref("""{"attachmentId":"a3","mediaType":"image/jpeg","bytes":30}""")),
+            ),
             message.attachments,
         )
     }
@@ -81,7 +87,8 @@ class AttachmentsTest {
         // Later renders must keep it too, after the pending prompt is gone.
         repeat(2) {
             val message = transcript.render().items.single() as ChatItem.User
-            assertEquals(listOf(AttachmentLabel("cat.png", image = true, id = "a1", local = photo)), message.attachments)
+            val stored = ref("""{"attachmentId":"a1","name":"cat.png"}""")
+            assertEquals(listOf(AttachmentLabel("cat.png", image = true, id = "a1", local = photo, ref = stored)), message.attachments)
         }
     }
 }

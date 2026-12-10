@@ -29,8 +29,8 @@ class LiveHostTest {
         override fun save(credential: Credential?) { held = credential }
     }
 
-    /** The launch link `dsh web` printed last; it changes on every restart. */
-    private fun launchLink(): String? = File(System.getProperty("user.home"), ".dsh/dsh-web.log").takeIf { it.exists() }
+    /** The launch link `dsh web` printed last; it changes on every restart. DSH_LIVE_LINK targets another host, e.g. a staging one. */
+    private fun launchLink(): String? = System.getenv("DSH_LIVE_LINK") ?: File(System.getProperty("user.home"), ".dsh/dsh-web.log").takeIf { it.exists() }
         ?.useLines { lines -> lines.mapNotNull { Regex("""https?://127\.0\.0\.1:\d+\S*[?&]token=\S+""").find(it)?.value }.lastOrNull() }
 
     @Test
@@ -92,7 +92,7 @@ class LiveHostTest {
         for (target in candidates) {
             val shot = withTimeout(30_000) { client.follow(target).first { it.items.isNotEmpty() } }
             val photo = shot.items.filterIsInstance<ChatItem.User>().flatMap { it.attachments }.lastOrNull { it.image } ?: continue
-            val bytes = client.image(target, photo.id!!)
+            val bytes = client.image(target, photo.ref!!)
             println("photo bytes=${bytes.size}")
             assertTrue(bytes.isNotEmpty())
             break

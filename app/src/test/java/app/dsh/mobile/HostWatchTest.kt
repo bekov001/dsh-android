@@ -19,6 +19,10 @@ class HostWatchTest {
     private fun frame(session: String, key: String, value: String) =
         json("""{"type":"projection","sessionId":"$session","key":"$key","value":$value,"seq":1}""")
 
+    /** DSH 0.2.2 and later: one frame per committed event, listing every key it changed. */
+    private fun changes(session: String, vararg changed: Pair<String, String>) =
+        json("""{"type":"projection","sessionId":"$session","seq":1,"changes":[${changed.joinToString(",") { (k, v) -> """{"key":"$k","val":$v}""" }}]}""")
+
     private val question = """{"active":[{"callId":"c1","state":"open","questions":[
         {"id":"q1","question":"Which one?","header":"Pick","options":[{"label":"A","description":"first"},{"label":"B"}],"multiSelect":false,"extra":1}
     ]}],"settled":[]}"""
@@ -90,6 +94,35 @@ class HostWatchTest {
         )
         // A session that was not live at baseline and pings for the first time.
         assertEquals(1, watch.projection(frame("s2", "pings", "{\"count\":1,\"last\":{\"seq\":1,\"time\":1,\"message\":\"hi\"}}")).size)
+    }
+
+    @Test
+    fun `a frame listing several changed keys announces each of them`() {
+        val watch = HostWatch()
+        watch.baseline(json("""{"projections":{"s1":{"values":{"turnOutline":${outline("old", "")},"pings":{"count":1,"last":null}}}}}"""))
+        val events = watch.projection(
+            changes(
+                "s1",
+                "title" to "\"Renamed\"",
+                "turnOutline" to outline("old", "new reply"),
+                "pings" to """{"count":2,"last":{"seq":9,"time":2,"message":"Build is green"}}""",
+            ),
+        )
+        assertEquals(listOf(HostEvent.TurnFinished("s1", "new reply"), HostEvent.Pinged("s1", "Build is green")), events)
+        // The same values again change nothing.
+        assertTrue(watch.projection(changes("s1", "turnOutline" to outline("old", "new reply"))).isEmpty())
+    }
+
+    @Test
+    fun `a question arriving in a change list is announced once`() {
+        val watch = HostWatch()
+        watch.baseline(json("""{"projections":{}}"""))
+        assertEquals(listOf(HostEvent.QuestionAsked("s1", "c1", "Which one?")), watch.projection(changes("s1", "userQuestions" to question)))
+        assertTrue(watch.projection(changes("s1", "userQuestions" to question)).isEmpty())
+        assertEquals(1, watch.questions.value["s1"]?.size)
+        // An empty or malformed change list is ignored.
+        assertTrue(watch.projection(json("""{"type":"projection","sessionId":"s1","seq":2,"changes":[]}""")).isEmpty())
+        assertTrue(watch.projection(json("""{"type":"projection","sessionId":"s1","seq":3,"changes":[1,{"key":"pings"}]}""")).isEmpty())
     }
 
     @Test

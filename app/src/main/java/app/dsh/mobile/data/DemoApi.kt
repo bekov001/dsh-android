@@ -1,5 +1,6 @@
 package app.dsh.mobile.data
 
+import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -7,7 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import java.io.IOException
+import kotlinx.serialization.json.JsonObject
 
 /**
  * A made-up host held in memory, behind "Try the demo" on the connect screen:
@@ -72,7 +73,7 @@ class DemoApi : DshApi {
     }
 
     /** Photos sent in the demo are shown from the phone; the made-up host stores none. */
-    override suspend fun image(sessionId: String, attachmentId: String): ByteArray = throw IOException("No such photo in the demo.")
+    override suspend fun image(sessionId: String, ref: JsonObject): ByteArray = throw IOException("No such photo in the demo.")
 
     override suspend fun file(path: String): ByteArray = throw IOException("No files in the demo.")
 

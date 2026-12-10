@@ -1,8 +1,8 @@
 /**
  * dsh-ping: lets an agent ping the user on purpose.
  *
- * `notify_user` appends a `ping/sent` event to the calling agent's session.
- * The `pings` projection folds those events into `{ count, last }`, which
+ * The `pings` projection folds successful `notify_user` tool results into
+ * `{ count, last }`, which
  * clients receive through snapshots and the `session/control` change feed.
  * The Android client turns a rising `count` into a high-priority
  * notification, so a long-running or scheduled agent can stay quiet until
@@ -15,6 +15,7 @@ export const inject = ['tools', 'sessionProjections']
 export const TOOL_NAME = 'notify_user'
 export const EVENT_TYPE = 'ping/sent'
 export const MAX_MESSAGE = 300
+const RESULT_PREFIX = 'Phone notification queued: '
 
 const DESCRIPTION =
   "Send a push notification to the user's phone. Use it when something needs their attention now: "
@@ -34,26 +35,42 @@ function schema(check) {
 }
 
 const isLast = (v) => v === null || (typeof v === 'object' && typeof v.message === 'string' && Number.isInteger(v.seq) && typeof v.time === 'number')
-const isState = (v) => typeof v === 'object' && v !== null && Number.isInteger(v.count) && v.count >= 0 && isLast(v.last)
+const isView = (v) => typeof v === 'object' && v !== null && Number.isInteger(v.count) && v.count >= 0 && isLast(v.last)
+const isState = (v) => isView(v) && Array.isArray(v.pending) && v.pending.every((id) => typeof id === 'string')
 
-export const initialState = Object.freeze({ count: 0, last: null })
+export const initialState = Object.freeze({ count: 0, last: null, pending: Object.freeze([]) })
 
-/** Fold one session event into the pings state; returns the same object for unrelated events. */
+/** Keep legacy pings and derive new ones from the harness's durable tool results. */
 export function applyPing(state, event) {
-  if (event.type !== EVENT_TYPE) return state
-  const message = typeof event.data?.message === 'string' ? event.data.message : ''
-  return { count: state.count + 1, last: { seq: event.seq, time: event.time ?? Date.now(), message } }
+  if (event.type === EVENT_TYPE && typeof event.data?.message === 'string') {
+    return { ...state, count: state.count + 1, last: { seq: event.seq, time: event.time, message: event.data.message } }
+  }
+  if (event.type === 'tool/call' && event.data?.name === TOOL_NAME) {
+    return { ...state, pending: [...state.pending, event.data.callId] }
+  }
+  if (event.type === 'turn/end') {
+    return state.pending.length ? { ...state, pending: [] } : state
+  }
+  if (event.type !== 'tool/result') return state
+  const result = event.data?.message
+  if (!state.pending.includes(result?.toolCallId)) return state
+  const pending = state.pending.filter((id) => id !== result.toolCallId)
+  const text = result.content?.[0]?.text
+  // The old renderer used a different prefix and already logged `ping/sent`.
+  if (result.isError || typeof text !== 'string' || !text.startsWith(RESULT_PREFIX)) return { ...state, pending }
+  const message = text.slice(RESULT_PREFIX.length)
+  return { pending, count: state.count + 1, last: { seq: event.seq, time: event.time, message } }
 }
 
 export const pingsProjection = {
   key: 'pings',
   stateSchema: schema(isState),
-  stateVersion: 1,
+  stateVersion: 2,
   init: () => initialState,
   apply: applyPing,
   wire: {
-    viewSchema: schema(isState),
-    view: (state) => state,
+    viewSchema: schema(isView),
+    view: ({ count, last }) => ({ count, last }),
   },
 }
 
@@ -87,17 +104,17 @@ export const notifyUserTool = {
       required: ['sent', 'message'],
       properties: { sent: { type: 'boolean' }, message: { type: 'string' } },
     },
-    render: (_args, value) => [{ type: 'text', text: `Notification sent: ${value.message}` }],
+    render: (_args, value) => [{ type: 'text', text: RESULT_PREFIX + value.message }],
   },
   async execute(args, exec) {
     if (!exec.agent) throw new Error('notify_user requires an owning agent session')
     const message = normalizeMessage(args?.message)
-    exec.agent.session.append(EVENT_TYPE, { message })
     return { sent: true, message }
   },
 }
 
-export function apply(ctx) {
-  ctx.sessionProjections.register(pingsProjection)
+export async function apply(ctx) {
+  // Registration resolves once the projection is installed; a failure rejects here.
+  await ctx.sessionProjections.register(pingsProjection)
   ctx.tools.register(notifyUserTool)
 }
