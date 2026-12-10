@@ -12,7 +12,8 @@ import kotlinx.serialization.json.JsonObject
  * question calls each session waits on, and when a turn ends.
  *
  * The stream opens with a `baseline` of every live session's projections and
- * then sends one `projection` frame per changed key. A turn's end shows in the
+ * then sends `projection` frames: DSH 0.2.2 lists every key one event changed
+ * in `changes` (`{key, val}`), older hosts send one `key`/`value` per frame. A turn's end shows in the
  * `turnOutline` projection: its newest entry gets its `response` when
  * `turn/end` commits. A baseline only records state, so reconnecting never
  * repeats a notification.
@@ -52,8 +53,17 @@ class HostWatch {
     @Synchronized
     fun projection(frame: JsonObject): List<HostEvent> {
         val sessionId = frame["sessionId"].str() ?: return emptyList()
-        val value = frame["value"]
-        return when (frame["key"].str()) {
+        val changes = frame["changes"].arr()
+            ?: return change(sessionId, frame["key"].str(), frame["value"])
+        return changes.flatMap { entry ->
+            val item = entry.obj() ?: return@flatMap emptyList()
+            change(sessionId, item["key"].str(), item["val"])
+        }
+    }
+
+    /** One changed projection key of one session. */
+    private fun change(sessionId: String, key: String?, value: JsonElement?): List<HostEvent> {
+        return when (key) {
             "turnOutline" -> {
                 val now = outline(value)
                 val before = outlines.put(sessionId, now)
