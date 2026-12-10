@@ -102,12 +102,30 @@ private fun isTableStart(lines: List<String>, i: Int): Boolean {
 /** Inline code, which is skipped, or an image. The path may be in `<>`. */
 private val IMAGE = Regex("`[^`]*`|!\\[([^\\]]*)]\\(\\s*(?:<([^>\\n]+)>|([^)\\n]+?))(?:\\s+\"[^\"]*\")?\\s*\\)")
 
-/** The file an image names when it is an absolute path on the computer, else null. */
-private fun localPath(target: String): String? {
-    val path = target.removePrefix("file://")
-    if (!path.startsWith("/") || path.startsWith("//")) return null
-    if ('%' !in path) return path
-    return runCatching { URLDecoder.decode(path.replace("+", "%2B"), "UTF-8") }.getOrDefault(path)
+/** A URL scheme such as `https:` or `data:`. */
+private val SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+
+/**
+ * The file an image names on the computer, else null. A relative path is
+ * resolved against [base], the folder the session runs in; without one it
+ * stays text.
+ */
+internal fun localPath(target: String, base: String?): String? {
+    val decoded = target.removePrefix("file://").let { path ->
+        if ('%' !in path) path
+        else runCatching { URLDecoder.decode(path.replace("+", "%2B"), "UTF-8") }.getOrDefault(path)
+    }
+    if (decoded.startsWith("//")) return null
+    if (decoded.startsWith("/")) return decoded
+    if (target.startsWith("file:") || base.isNullOrBlank() || !base.startsWith("/")) return null
+    if (decoded.isBlank() || decoded.startsWith("#") || decoded.startsWith("~") || SCHEME.containsMatchIn(decoded)) return null
+    val parts = mutableListOf<String>()
+    for (part in "${base.trimEnd('/')}/$decoded".split('/')) when (part) {
+        "", "." -> Unit
+        ".." -> parts.removeLastOrNull()
+        else -> parts += part
+    }
+    return parts.joinToString("/", prefix = "/")
 }
 
 /**
@@ -115,11 +133,11 @@ private fun localPath(target: String): String? {
  * the web are not loaded, so a reply can't make the phone call other servers;
  * they stay in the text as links.
  */
-private fun splitImages(text: String, run: (String) -> Block): List<Block> {
+private fun splitImages(text: String, base: String?, run: (String) -> Block): List<Block> {
     val blocks = mutableListOf<Block>()
     var at = 0
     for (match in IMAGE.findAll(text)) {
-        val path = localPath(match.groupValues[2].ifEmpty { match.groupValues[3] }) ?: continue
+        val path = localPath(match.groupValues[2].ifEmpty { match.groupValues[3] }, base) ?: continue
         val before = text.substring(at, match.range.first).trim()
         if (before.isNotEmpty()) blocks += run(before)
         blocks += Block.Image(match.groupValues[1], path)
@@ -134,13 +152,14 @@ private val DISPLAY = mapOf("$$" to "$$", "\\[" to "\\]")
 
 /**
  * Split a message into blocks. An unclosed fence at the end is still a code
- * block, so a reply renders sensibly while it streams.
+ * block, so a reply renders sensibly while it streams. Relative image paths
+ * are resolved against [base], the session's folder on the computer.
  */
-fun parseMarkdown(source: String): List<Block> {
+fun parseMarkdown(source: String, base: String? = null): List<Block> {
     val blocks = mutableListOf<Block>()
     val paragraph = StringBuilder()
     fun flush() {
-        blocks += splitImages(paragraph.toString(), Block::Paragraph)
+        blocks += splitImages(paragraph.toString(), base, Block::Paragraph)
         paragraph.clear()
     }
     val lines = source.lines()
@@ -210,7 +229,7 @@ fun parseMarkdown(source: String): List<Block> {
             list != null -> {
                 flush()
                 val marker = list.groupValues[2].let { if (it.first().isDigit()) it.dropLast(1) + "." else "•" }
-                blocks += splitImages(list.groupValues[3]) { Block.Bullet(marker, list.groupValues[1].length / 2, it) }
+                blocks += splitImages(list.groupValues[3], base) { Block.Bullet(marker, list.groupValues[1].length / 2, it) }
             }
             line.trimStart().startsWith(">") -> { flush(); blocks += Block.Quote(line.trimStart().removePrefix(">").trim()) }
             else -> paragraph.append(line).append('\n')
@@ -282,8 +301,8 @@ fun AnnotatedString.Builder.appendTex(tex: String) {
 }
 
 @Composable
-fun MarkdownText(source: String, modifier: Modifier = Modifier, image: @Composable (Block.Image) -> Unit) {
-    val blocks = remember(source) { parseMarkdown(source) }
+fun MarkdownText(source: String, modifier: Modifier = Modifier, base: String? = null, image: @Composable (Block.Image) -> Unit) {
+    val blocks = remember(source, base) { parseMarkdown(source, base) }
     val palette = LocalPalette.current
     SelectionContainer(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

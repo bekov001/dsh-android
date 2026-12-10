@@ -229,7 +229,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         ui.update { it.copy(error = null) }
         listing = viewModelScope.launch {
             runCatching { api.folders() }
-                .onSuccess { folders -> ui.update { it.copy(folders = folders) } }
+                .onSuccess { folders ->
+                    ui.update { it.copy(folders = folders) }
+                    store.fillFolders(folders.flatMap { it.sessions }.associate { it.id to it.folderPath })
+                }
                 .onFailure { e ->
                     ui.update { it.copy(folders = it.folders ?: emptyList()) }
                     fail(e)
@@ -245,6 +248,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 color = color,
                 face = face,
                 folderName = folderName,
+                folderPath = session.folderPath,
                 lastActivity = session.updatedAt,
             ),
         )

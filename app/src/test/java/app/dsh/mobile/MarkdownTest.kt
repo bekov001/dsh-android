@@ -2,6 +2,7 @@ package app.dsh.mobile
 
 import app.dsh.mobile.ui.Block
 import app.dsh.mobile.ui.inlineMarkdown
+import app.dsh.mobile.ui.localPath
 import app.dsh.mobile.ui.parseMarkdown
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -46,5 +47,24 @@ class MarkdownTest {
         val kept = "`![x](/a.png)` ![web](https://e.com/a.png) ![rel](docs/a.png)"
         assertEquals(listOf(Block.Paragraph(kept)), parseMarkdown(kept))
         assertEquals("web", inlineMarkdown("![web](https://e.com/a.png)").text)
+    }
+
+    @Test
+    fun `relative images resolve against the session folder`() {
+        val base = "/Users/me/Coach/"
+        assertEquals(
+            listOf(
+                Block.Paragraph("Start and finish:"),
+                Block.Image("Start", "/Users/me/Coach/gym_refs/pull_1.jpg"),
+                Block.Image("Finish", "/Users/me/Coach/gym_refs/pull 2.jpg"),
+                Block.Image("", "/Users/me/shared/a.png"),
+            ),
+            parseMarkdown("Start and finish:\n![Start](<gym_refs/pull_1.jpg>)\n![Finish](./gym_refs/pull%202.jpg)\n![](../shared/a.png)", base),
+        )
+        val kept = "![web](https://e.com/a.png) ![d](data:image/png;base64,AA) ![h](~/a.png) ![f](file:a.png) ![#](#top)"
+        assertEquals(listOf(Block.Paragraph(kept)), parseMarkdown(kept, base))
+        assertEquals("/a.png", localPath("../../../a.png", "/Users/me"))
+        assertEquals(null, localPath("a.png", ""))
+        assertEquals(null, localPath("a.png", "~/work"))
     }
 }
