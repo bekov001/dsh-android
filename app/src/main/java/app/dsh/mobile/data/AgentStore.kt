@@ -25,6 +25,12 @@ class AgentStore(context: Context, private val key: String = "agents") {
     fun update(sessionId: String, transform: (Agent) -> Agent) =
         change { list -> list.map { if (it.sessionId == sessionId) transform(it) else it } }
 
+    /** Fill in the folder of chats pinned before agents kept it. */
+    fun fillFolders(paths: Map<String, String>) {
+        if (state.value.none { it.folderPath.isEmpty() && !paths[it.sessionId].isNullOrEmpty() }) return
+        change { list -> list.map { if (it.folderPath.isEmpty()) it.copy(folderPath = paths[it.sessionId].orEmpty()) else it } }
+    }
+
     private fun change(transform: (List<Agent>) -> List<Agent>) {
         state.update(transform)
         prefs.edit().putString(key, json.encodeToString(serializer, state.value)).apply()

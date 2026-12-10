@@ -28,6 +28,8 @@ data class Agent(
     val face: Int = -1,
     /** Agent mode: notify only when the agent pings or asks, not after every reply. */
     val agentMode: Boolean = false,
+    /** The session's folder on the computer; relative image paths in replies start here. Empty until the folder list loads. */
+    val folderPath: String = "",
 )
 
 /** A file or image picked for the next message, read into memory. */

@@ -194,7 +194,7 @@ fun ChatScreen(
                     )
                 }
                 chat == null -> Text(error.orEmpty(), color = Ink.Danger, modifier = Modifier.align(Alignment.Center).padding(32.dp))
-                else -> Transcript(chat, onLoadEarlier, onImage, onView = { viewing = it })
+                else -> Transcript(chat, agent.folderPath, onLoadEarlier, onImage, onView = { viewing = it })
             }
         }
         if (chat != null && error != null) {
@@ -219,7 +219,7 @@ fun ChatScreen(
 }
 
 @Composable
-private fun Transcript(chat: ChatSnapshot, onLoadEarlier: () -> Unit, onImage: ImageLoader, onView: (AttachmentLabel) -> Unit) {
+private fun Transcript(chat: ChatSnapshot, folder: String, onLoadEarlier: () -> Unit, onImage: ImageLoader, onView: (AttachmentLabel) -> Unit) {
     val list = rememberLazyListState()
     // Stay pinned to the newest message until the reader scrolls away from it.
     // Growth alone must not unpin: a longer list can scroll forward again
@@ -273,7 +273,7 @@ private fun Transcript(chat: ChatSnapshot, onLoadEarlier: () -> Unit, onImage: I
                     }
                 }
                 is ChatItem.Assistant -> Column(Modifier.fillMaxWidth()) {
-                    MarkdownText(item.text, Modifier.fillMaxWidth()) { image ->
+                    MarkdownText(item.text, Modifier.fillMaxWidth(), base = folder) { image ->
                         // The message is part of the id: an agent may write a new picture to the same path.
                         val file = AttachmentLabel(image.alt, image = true, id = "${item.id} ${image.path}", path = image.path)
                         ReplyImage(file, onImage) { onView(file) }
