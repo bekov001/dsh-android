@@ -41,6 +41,7 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -314,13 +315,28 @@ class DshClient(
     override suspend fun file(path: String): ByteArray {
         val held = credential()
         val url = held.url("/api/file").toHttpUrl().newBuilder().addQueryParameter("path", path).build()
-        return online {
-            http.execute(Request.Builder().url(url).signed(held).build()).use { response ->
-                if (response.code == 401) throw UnpairedException()
+        return online { fetchFile(held, url, followVersion = true) }
+    }
+
+    /**
+     * DSH 0.2.2 first redirects `/api/file` to the same route with the file's
+     * version (`&v=`). Only that query-only redirect is followed, once, so the
+     * credential headers never leave the route.
+     */
+    private suspend fun fetchFile(held: Credential, url: HttpUrl, followVersion: Boolean): ByteArray {
+        val versioned = http.execute(Request.Builder().url(url).signed(held).build()).use { response ->
+            if (response.code == 401) throw UnpairedException()
+            val next = response.header("Location")
+                ?.takeIf { followVersion && response.isRedirect && it.startsWith("?") }
+                ?.let { url.resolve(it) }
+                ?.takeIf { it.host == url.host && it.port == url.port && it.encodedPath == url.encodedPath }
+            if (next == null) {
                 if (!response.isSuccessful) throw RemoteException("http-${response.code}", "The computer can't show this file (${response.code}).")
-                withContext(Dispatchers.IO) { response.body!!.bytes() }
+                return withContext(Dispatchers.IO) { response.body!!.bytes() }
             }
+            next
         }
+        return fetchFile(held, versioned, followVersion = false)
     }
 
     override suspend fun models(): ModelCatalog =
