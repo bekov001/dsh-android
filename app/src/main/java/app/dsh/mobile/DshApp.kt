@@ -4,9 +4,11 @@ import android.app.Application
 import android.content.Context
 import android.os.Build
 import app.dsh.mobile.data.AgentStore
+import app.dsh.mobile.data.ChatCache
 import app.dsh.mobile.data.DshApi
 import app.dsh.mobile.data.DshClient
 import app.dsh.mobile.data.KeystoreVault
+import java.io.File
 
 class DshApp : Application() {
     val api: DshApi by lazy { DshClient(KeystoreVault(this), deviceLabel = "DSH Android (${Build.MODEL})") }
@@ -14,6 +16,9 @@ class DshApp : Application() {
     /** The pinned chats of the paired host. One instance: the screens and the background service share it. */
     val agents: AgentStore by lazy { AgentStore(this) }
     val demoAgents: AgentStore by lazy { AgentStore(this, "demo-agents") }
+
+    /** The last messages of each pinned chat of the paired host, for reading offline. */
+    val chats: ChatCache by lazy { ChatCache(File(filesDir, "chats")) }
 
     /** Whether an activity of the app is on screen, and which chat it shows. */
     @Volatile var foreground = false

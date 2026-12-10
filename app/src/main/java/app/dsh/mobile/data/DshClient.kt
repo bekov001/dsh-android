@@ -216,6 +216,8 @@ class DshClient(
                 try {
                     mux.open("session/follow", request).collect { frame ->
                         attempt = 0
+                        // A frame proves the link, even after a unary call failed meanwhile.
+                        state.value = Link.Online
                         when (frame["type"].str()) {
                             "snapshot" -> {
                                 transcript.snapshot(frame)
