@@ -2,6 +2,7 @@ package app.dsh.mobile.data
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.JsonObject
 
 /** The host as the UI sees it; [DshClient] speaks the DSH wire protocol. */
 interface DshApi {
@@ -31,8 +32,8 @@ interface DshApi {
     /** Send a prompt. Images go inline, other files are uploaded first; either may be the whole message. */
     suspend fun send(sessionId: String, text: String, attachments: List<Attachment> = emptyList())
 
-    /** The bytes of an image this session's messages refer to. */
-    suspend fun image(sessionId: String, attachmentId: String): ByteArray
+    /** The bytes of an image this session's messages refer to, by the image reference stored in the message. */
+    suspend fun image(sessionId: String, ref: JsonObject): ByteArray
 
     /** The bytes of the file at an absolute [path] on the computer. */
     suspend fun file(path: String): ByteArray

@@ -137,7 +137,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun image(file: AttachmentLabel): ByteArray? {
         val chat = ui.value.screen as? Screen.Chat ?: return null
         return try {
-            file.path?.let { api.file(it) } ?: file.id?.let { api.image(chat.sessionId, it) }
+            file.path?.let { api.file(it) } ?: file.ref?.let { api.image(chat.sessionId, it) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

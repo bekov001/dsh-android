@@ -92,7 +92,7 @@ class LiveHostTest {
         for (target in candidates) {
             val shot = withTimeout(30_000) { client.follow(target).first { it.items.isNotEmpty() } }
             val photo = shot.items.filterIsInstance<ChatItem.User>().flatMap { it.attachments }.lastOrNull { it.image } ?: continue
-            val bytes = client.image(target, photo.id!!)
+            val bytes = client.image(target, photo.ref!!)
             println("photo bytes=${bytes.size}")
             assertTrue(bytes.isNotEmpty())
             break

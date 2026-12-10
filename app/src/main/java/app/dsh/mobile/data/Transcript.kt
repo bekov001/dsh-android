@@ -334,7 +334,7 @@ class Transcript {
             val ref = block["attachment"].obj()
             val name = ref?.get("name").str()
             when (block["type"].str()) {
-                "image" -> AttachmentLabel(name ?: "Image", image = true, id = ref?.get("attachmentId").str())
+                "image" -> AttachmentLabel(name ?: "Image", image = true, id = ref?.get("attachmentId").str(), ref = ref)
                 "file" -> AttachmentLabel(name ?: "File", image = false)
                 else -> null
             }

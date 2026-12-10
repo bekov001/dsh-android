@@ -1,6 +1,7 @@
 package app.dsh.mobile.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 /** A workspace folder on the host and the sessions stored in it. */
 data class Folder(val path: String, val name: String, val sessions: List<SessionInfo>)
@@ -49,7 +50,8 @@ class Attachment(val name: String, val mediaType: String, val bytes: ByteArray) 
 /**
  * How an attachment shows in a message. An image's bytes come from [local]
  * when it was sent from here, from the file at [path] on the computer when a
- * reply shows one, else from the host's store by [id].
+ * reply shows one, else from the host's store by [ref], the image reference
+ * the host stored in the message (its [id] is the `attachmentId` in it).
  */
 data class AttachmentLabel(
     val name: String,
@@ -57,6 +59,7 @@ data class AttachmentLabel(
     val id: String? = null,
     val local: Attachment? = null,
     val path: String? = null,
+    val ref: JsonObject? = null,
 )
 
 sealed interface ChatItem {

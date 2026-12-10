@@ -300,11 +300,16 @@ class DshClient(
             ?: throw IOException("The computer did not accept ${file.name}.")
     }
 
-    override suspend fun image(sessionId: String, attachmentId: String): ByteArray {
+    /**
+     * `session/attachment`. DSH 0.2.2 reads the image reference (`attachment`),
+     * 0.2.0 only its `attachmentId`; both accept the other's field, so both go.
+     */
+    override suspend fun image(sessionId: String, ref: JsonObject): ByteArray {
         val request = buildJsonObject {
             put("request", buildJsonObject {
                 put("sessionId", sessionId)
-                put("attachmentId", attachmentId)
+                ref["attachmentId"]?.let { put("attachmentId", it) }
+                put("attachment", ref)
             })
         }
         val value = online { rpc.call("session/attachment", request, ImageValue.serializer()) } ?: throw IOException("The computer sent no image.")
