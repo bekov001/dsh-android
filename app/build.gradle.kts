@@ -13,8 +13,8 @@ android {
         applicationId = "app.dsh.mobile"
         minSdk = 29
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.6.1"
+        versionCode = 10
+        versionName = "0.6.2"
     }
     buildTypes {
         // R8 on both types: it drops the unused part of the icon set, which is most of the APK.
