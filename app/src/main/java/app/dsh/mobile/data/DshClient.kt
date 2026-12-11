@@ -4,6 +4,8 @@ import app.dsh.mobile.data.wire.Credential
 import app.dsh.mobile.data.wire.CredentialVault
 import app.dsh.mobile.data.wire.ImageValue
 import app.dsh.mobile.data.wire.Mux
+import app.dsh.mobile.data.wire.RelayRetry
+import app.dsh.mobile.data.wire.RelayRetry.Companion.repeatable
 import app.dsh.mobile.data.wire.RemoteException
 import app.dsh.mobile.data.wire.Rpc
 import app.dsh.mobile.data.wire.SessionListValue
@@ -73,6 +75,7 @@ class DshClient(
         .readTimeout(60, TimeUnit.SECONDS)
         // The host pings every 2 s and OkHttp answers; this catches a dead tunnel between its pings.
         .pingInterval(20, TimeUnit.SECONDS)
+        .addInterceptor(RelayRetry())
         .build()
 
     @Volatile
@@ -399,8 +402,9 @@ class DshClient(
             put("mimeType", mimeType)
             put("mode", "dictation")
         }
+        // A take is pure: sent twice it is only transcribed twice, so a dropped relay stream is retried.
         val request = Request.Builder().url(held.url("/dsh-voice/transcribe"))
-            .post(body.toString().toRequestBody("application/json".toMediaType())).signed(held).build()
+            .post(body.toString().toRequestBody("application/json".toMediaType())).signed(held).repeatable().build()
         val (status, root) = online {
             voiceHttp.execute(request).use { response ->
                 response.code to withContext(Dispatchers.IO) { runCatching { WireJson.parseToJsonElement(response.body?.string().orEmpty()).obj() }.getOrNull() }
@@ -409,8 +413,8 @@ class DshClient(
         if (status == 401) throw UnpairedException()
         val reply = root?.let { runCatching { WireJson.decodeFromJsonElement(VoiceReply.serializer(), it) }.getOrNull() }
         if (reply?.ok == true) return Transcription(reply.text.orEmpty(), reply.action)
-        // The /remote proxy reports in the RPC envelope, dsh-voice in its own `{ok, error}`.
-        val code = (reply?.error?.code ?: root?.get("result").obj()?.get("error").obj()?.get("code").str()) ?: "http-$status"
+        // The /remote proxy reports in the RPC envelope, dsh-voice in its own `{ok, error}`, the relay in a flat `{ok, code}`.
+        val code = (reply?.error?.code ?: root?.get("result").obj()?.get("error").obj()?.get("code").str() ?: root?.get("code").str()) ?: "http-$status"
         val message = reply?.error?.message ?: root?.get("result").obj()?.get("error").obj()?.get("message").str().orEmpty()
         throw when (code) {
             "unpaired" -> UnpairedException()
@@ -418,6 +422,7 @@ class DshClient(
             "too-large" -> RemoteException(code, "That recording is longer than the computer's voice settings allow.")
             "no-audio", "decode" -> RemoteException(code, "The recording came out empty. Try again.")
             "chain" -> RemoteException(code, if ("empty" in message) "No speech was heard. Try again closer to the mic." else "Speech to text failed on the computer: $message")
+            in RelayRetry.RELAY_CODES -> RemoteException(code, "The relay lost the link to your computer while sending the recording. Try again.")
             else -> RemoteException(code, message.ifEmpty { "Voice input failed ($status)." })
         }
     }
