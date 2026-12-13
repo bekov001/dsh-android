@@ -34,7 +34,7 @@ A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/de
 
 | | **DSH for Android** | Mobile Web UI / WebView | On-device Linux / proot |
 |---|---|---|---|
-| **UI Architecture** | Pure Kotlin + Jetpack Compose (no WebView) | Browser / WebView wrapper | Bundled Ubuntu + Node + WebView |
+| **UI Architecture** | Pure Kotlin + Jetpack Compose (a web view only inside visualize cards) | Browser / WebView wrapper | Bundled Ubuntu + Node + WebView |
 | **APK Size** | **2.8 MB** | 10–40 MB (or 7+ MB web bundle) | 500 MB – 1 GB+ |
 | **Mental Model** | Messenger: pin only the sessions you use as named chats | Desktop IDE layout squeezed onto a phone | Full local environment on phone |
 | **Android IME & Scrolling** | Native Compose keyboard & smooth scrolling | Frequent IME / viewport quirks | Same as WebView |
@@ -43,8 +43,9 @@ A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/de
 ## What it does
 
 - **Your own chat list.** Tap `+`, pick a folder, pick one of its sessions, give it a name and a colour. Only the sessions you pinned show up — e.g. *Executive Assistant*, *Researcher*, *Finance* instead of a deep tree of session titles.
-- **Native chat.** Pure Kotlin and Jetpack Compose, zero WebView. Markdown, code blocks, collapsed reasoning, tool calls as compact rows, and history paging.
+- **Native chat.** Pure Kotlin and Jetpack Compose. Markdown, code blocks, collapsed reasoning, tool calls as compact rows, and history paging.
 - **Live streaming.** Replies stream in as the model writes them, with a stop button right in the composer.
+- **Visualize cards.** A schedule, chart or diagram the agent draws with the [visualize](https://github.com/Nagi-ovo/dsh-visualize) plugin shows in the chat as a card sized to its content; tap its title to open it full screen. A page-sized one, such as a quiz or a dashboard, opens from its row. The plugin on your computer builds the card's document and the app draws it in a locked-down web view, the only one in the app. Needs a plugin build that serves `/api/dsh-visualize/frame`; without it a card stays a tool row.
 - **Question cards.** When an agent asks you something, the options show as a card above the composer, like a quiz: tap one, pick several, or type your own answer.
 - **Notifications.** A chat you pinned notifies you when it finishes a reply or asks a question, also while the app is closed. Tap to open that chat. Turn it off in Settings.
 - **Agent mode.** Turn it on for a chat from its menu. That chat stops notifying you after every reply and speaks up only when the agent pings you or asks something. Give it a job like “check the build every 10 minutes and ping me when it is green”. Needs the small host plugin in [`host/dsh-ping`](host/dsh-ping) and, for timers, DSH Schedule.
@@ -120,6 +121,7 @@ Verified against a live DSH host (`0.2.0-rc.2`): pairing, session list, history 
 Planned next:
 
 - [x] Question cards
+- [x] Visualize cards: schedules, charts and diagrams the agent draws
 - [ ] Answering tool approvals on the phone
 - [x] Agent mode with pings (`host/dsh-ping`)
 - [x] Switching a chat's model and reasoning effort

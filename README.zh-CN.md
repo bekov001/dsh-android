@@ -20,7 +20,7 @@
 
 | | **DSH for Android** | 移动端 Web UI / 套壳 WebView | 手机本地 Linux / proot |
 |---|---|---|---|
-| **架构** | 纯 Kotlin + Jetpack Compose（无 WebView） | 浏览器 / WebView 封装 | 内置 Ubuntu + Node + WebView |
+| **架构** | 纯 Kotlin + Jetpack Compose（仅可视化卡片使用 WebView） | 浏览器 / WebView 封装 | 内置 Ubuntu + Node + WebView |
 | **安装包体积** | **2.8 MB** | 10–40 MB（或 7+ MB 前端资源） | 500 MB – 1 GB+ |
 | **交互形态** | IM 聊天列表：只置顶你关心的 Agent 会话 | 把桌面端多栏 IDE 塞进手机屏 | 手机端独立运行环境 |
 | **输入法与滚动** | 原生 Compose 输入法适配与流畅滚动 | 容易出现输入法遮挡、视口错位 | 与 WebView 一致 |
@@ -29,7 +29,7 @@
 ## 核心功能
 
 - **自定义 Agent 聊天列表：** 点击 `+`，选择文件夹和会话，自定义名称与配色。首页只显示你置顶的会话（例如 *Executive Assistant*、*Researcher*、*Finance*），告别冗长的会话树。
-- **纯原生聊天体验：** Kotlin + Jetpack Compose，零 WebView。支持 Markdown、代码块、折叠思考过程（reasoning）、紧凑型工具调用行、历史消息分页加载。
+- **纯原生聊天体验：** Kotlin + Jetpack Compose。支持 Markdown、代码块、折叠思考过程（reasoning）、紧凑型工具调用行、历史消息分页加载。
 - **实时流式输出：** 模型回复实时流式渲染，输入框内置一键停止当前轮次。
 - **一次配对，加密存储：** 粘贴或扫码 DSH 远程访问配对链接即可连接，设备凭据通过 Android Keystore 硬件加密存储。
 - **内置 Demo 模式：** 首屏直接进入演示模式，零门槛体验全部页面。
