@@ -107,6 +107,9 @@ class DemoApi : DshApi {
     }
 
     /** The demo has a voice: a take is recorded, then dropped, and a canned line comes back. */
+    /** The demo has no computer to build a card's document. */
+    override suspend fun cardDocument(meta: JsonObject, dark: Boolean, palette: Map<String, String>): String? = null
+
     override suspend fun voiceAvailable() = true
 
     override suspend fun transcribe(audio: ByteArray, mimeType: String): Transcription {

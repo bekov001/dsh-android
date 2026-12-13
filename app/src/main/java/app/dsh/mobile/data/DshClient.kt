@@ -427,6 +427,27 @@ class DshClient(
         }
     }
 
+    /**
+     * `POST /api/dsh-visualize/frame`, the visualize plugin's route for native
+     * clients. A host whose plugin has no such route answers with a 404 or a
+     * page of its own, which reads as "cannot build one".
+     */
+    override suspend fun cardDocument(meta: JsonObject, dark: Boolean, palette: Map<String, String>): String? {
+        val held = credential()
+        // Building a document changes nothing on the computer, so a dropped relay stream is retried.
+        val request = Request.Builder().url(held.url("/api/dsh-visualize/frame"))
+            .post(cardRequest(meta, dark, palette).toString().toRequestBody("application/json".toMediaType())).signed(held).repeatable().build()
+        return online {
+            http.execute(request).use { response ->
+                if (response.code == 401) throw UnpairedException()
+                val json = response.header("Content-Type")?.contains("json") == true
+                val root = if (json) withContext(Dispatchers.IO) { runCatching { WireJson.parseToJsonElement(response.body?.string().orEmpty()).obj() }.getOrNull() } else null
+                root?.get("html").str()?.takeIf { response.isSuccessful && it.isNotEmpty() }
+                    ?: if (root?.get("code").str() in RelayRetry.RELAY_CODES) throw IOException("The relay lost the link to your computer.") else null
+            }
+        }
+    }
+
     override suspend fun cancel(sessionId: String) {
         online { rpc.call("session/cancel", buildJsonObject { put("request", buildJsonObject { put("sessionId", sessionId) }) }) }
     }
@@ -484,6 +505,13 @@ class DshClient(
                 Folder(path, path.trimEnd('/').substringAfterLast('/').ifEmpty { path.ifEmpty { "No folder" } }, sessions.sortedByDescending { it.updatedAt })
             }
             .sortedByDescending { it.sessions.first().updatedAt }
+
+        /** The body of a card document request: the result's meta as it came, the scheme, and the app's palette. */
+        fun cardRequest(meta: JsonObject, dark: Boolean, palette: Map<String, String>): JsonObject = buildJsonObject {
+            put("meta", meta)
+            put("colorScheme", if (dark) "dark" else "light")
+            put("themeVars", buildJsonObject { palette.forEach { (name, value) -> put(name, value) } })
+        }
 
         private const val PAGE = 40
         private const val MAX_PAGE = 500

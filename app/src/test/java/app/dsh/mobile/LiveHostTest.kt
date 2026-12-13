@@ -111,6 +111,23 @@ class LiveHostTest {
             assertTrue(heard.text.isNotBlank())
         }
 
+        // A card's document comes from the visualize plugin when it serves native clients; a host without the route answers null.
+        val fragment = """<ul class="viz-schedule"><li class="c-red"><time>09:00</time><span>Live check</span></li></ul>"""
+        val meta = kotlinx.serialization.json.buildJsonObject {
+            put("kind", kotlinx.serialization.json.JsonPrimitive("visualize"))
+            put("fragment", kotlinx.serialization.json.JsonPrimitive(fragment))
+            put("title", kotlinx.serialization.json.JsonPrimitive("Live check"))
+            put("mode", kotlinx.serialization.json.JsonPrimitive("inline"))
+        }
+        val document = client.cardDocument(meta, dark = true, palette = mapOf("foreground" to "#F2F2F3"))
+        println("card document chars=${document?.length} supported=${document != null}")
+        if (document != null) {
+            assertTrue(document.startsWith("<!doctype html>"))
+            assertTrue(fragment in document)
+            assertTrue("color-scheme: dark" in document)
+            assertTrue("--dsh-viz-foreground: #F2F2F3;" in document)
+        }
+
         // The control stream opens read-only and fills the question state of live sessions.
         val events = launch { client.events.collect { } }
         val live = withTimeout(20_000) { client.questions(sessions.maxBy { it.updatedAt }.id).first() }
