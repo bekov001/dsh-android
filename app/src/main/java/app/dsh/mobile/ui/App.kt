@@ -104,6 +104,7 @@ fun App(model: AppViewModel = viewModel()) {
                     voice = state.voice,
                     onTranscribe = model::transcribe,
                     onImage = model::image,
+                    onCard = model::card,
                     live = state.live,
                     link = link,
                 )
