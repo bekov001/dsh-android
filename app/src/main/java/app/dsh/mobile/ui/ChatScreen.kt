@@ -127,6 +127,7 @@ fun ChatScreen(
     voice: Boolean = false,
     onTranscribe: suspend (ByteArray, String) -> Transcription? = { _, _ -> null },
     onImage: ImageLoader = { null },
+    onCard: CardLoader = { _, _, _ -> null },
     live: Boolean = true,
     link: Link = Link.Online,
 ) {
@@ -135,6 +136,8 @@ fun ChatScreen(
     var picking by rememberSaveable { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<AttachmentLabel?>(null) }
     viewing?.let { photo -> PhotoViewer(photo, onImage, onClose = { viewing = null }) }
+    var card by remember { mutableStateOf<ChatItem.Card?>(null) }
+    card?.let { open -> CardViewer(open, onCard, onClose = { card = null }) }
     Column(Modifier.fillMaxSize().background(Ink.Bg).systemBarsPadding().imePadding()) {
         // Back and ⋮ sit the same distance from their edges.
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -194,7 +197,7 @@ fun ChatScreen(
                     )
                 }
                 chat == null -> Text(error.orEmpty(), color = Ink.Danger, modifier = Modifier.align(Alignment.Center).padding(32.dp))
-                else -> Transcript(chat, agent.folderPath, onLoadEarlier, onImage, onView = { viewing = it })
+                else -> Transcript(chat, agent.folderPath, onLoadEarlier, onImage, onView = { viewing = it }, onCard = onCard, onOpenCard = { card = it })
             }
         }
         if (chat != null && error != null) {
@@ -219,7 +222,15 @@ fun ChatScreen(
 }
 
 @Composable
-private fun Transcript(chat: ChatSnapshot, folder: String, onLoadEarlier: () -> Unit, onImage: ImageLoader, onView: (AttachmentLabel) -> Unit) {
+private fun Transcript(
+    chat: ChatSnapshot,
+    folder: String,
+    onLoadEarlier: () -> Unit,
+    onImage: ImageLoader,
+    onView: (AttachmentLabel) -> Unit,
+    onCard: CardLoader,
+    onOpenCard: (ChatItem.Card) -> Unit,
+) {
     val list = rememberLazyListState()
     // Stay pinned to the newest message until the reader scrolls away from it.
     // Growth alone must not unpin: a longer list can scroll forward again
@@ -282,6 +293,8 @@ private fun Transcript(chat: ChatSnapshot, folder: String, onLoadEarlier: () -> 
                 }
                 is ChatItem.Thinking -> ThinkingRow(item)
                 is ChatItem.Tool -> ToolRow(item)
+                // A host that cannot build the card's document leaves it as the tool row it was.
+                is ChatItem.Card -> CardRow(item, onCard, onOpenCard) { ToolRow(ChatItem.Tool(item.id, "visualize", item.title, ToolState.Done)) }
                 is ChatItem.Notice -> Text(item.text, color = Ink.Muted, style = MaterialTheme.typography.bodyMedium)
             }
         }

@@ -142,6 +142,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun transcribe(audio: ByteArray, mimeType: String): Transcription? =
         runCatching { api.transcribe(audio, mimeType) }.onFailure(::fail).getOrNull()
 
+    /** Documents of the cards shown last, so scrolling back to one does not ask the computer again. */
+    private val cardDocuments = object : LinkedHashMap<String, String>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 12
+    }
+
+    /**
+     * The document that shows a card of the open chat: null when the computer
+     * cannot build one. Throws when it cannot be reached; the card says so
+     * itself, where a banner per card would be noise.
+     */
+    suspend fun card(item: ChatItem.Card, dark: Boolean, palette: Map<String, String>): String? {
+        val chat = ui.value.screen as? Screen.Chat ?: return null
+        val key = "${chat.sessionId} ${item.id} $dark ${palette.hashCode()}"
+        synchronized(cardDocuments) { cardDocuments[key] }?.let { return it }
+        return api.cardDocument(item.meta, dark, palette)?.also { synchronized(cardDocuments) { cardDocuments[key] = it } }
+    }
+
     /** An image of the open chat, or null when the host can't give it; the chat then shows a placeholder. */
     suspend fun image(file: AttachmentLabel): ByteArray? {
         val chat = ui.value.screen as? Screen.Chat ?: return null

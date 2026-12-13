@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 [![Build](https://github.com/bekov001/dsh-android/actions/workflows/build.yml/badge.svg)](https://github.com/bekov001/dsh-android/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/bekov001/dsh-android?label=release)](https://github.com/bekov001/dsh-android/releases/latest)
-[![APK Size](https://img.shields.io/badge/APK-2.8%20MB-2dd4bf)](https://github.com/bekov001/dsh-android/releases/latest)
+[![APK Size](https://img.shields.io/badge/APK-3.0%20MB-2dd4bf)](https://github.com/bekov001/dsh-android/releases/latest)
 [![Kotlin + Compose](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF)](https://developer.android.com/compose)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -13,7 +13,7 @@ A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/de
 
 <p align="center"><img src="docs/hero.png" alt="DSH for Android: pinned agents, a question card and a chat with markdown and code"></p>
 
-> **Try it in 10 seconds:** Download the [latest APK (2.8 MB)](https://github.com/bekov001/dsh-android/releases/latest) and tap **"Try the demo"** on the first screen — no DSH host needed to explore the UI.
+> **Try it in 10 seconds:** Download the [latest APK (3.0 MB)](https://github.com/bekov001/dsh-android/releases/latest) and tap **"Try the demo"** on the first screen — no DSH host needed to explore the UI.
 
 <details>
 <summary>More screenshots (built-in demo data)</summary>
@@ -34,8 +34,8 @@ A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/de
 
 | | **DSH for Android** | Mobile Web UI / WebView | On-device Linux / proot |
 |---|---|---|---|
-| **UI Architecture** | Pure Kotlin + Jetpack Compose (no WebView) | Browser / WebView wrapper | Bundled Ubuntu + Node + WebView |
-| **APK Size** | **2.8 MB** | 10–40 MB (or 7+ MB web bundle) | 500 MB – 1 GB+ |
+| **UI Architecture** | Pure Kotlin + Jetpack Compose (a web view only inside visualize cards) | Browser / WebView wrapper | Bundled Ubuntu + Node + WebView |
+| **APK Size** | **3.0 MB** | 10–40 MB (or 7+ MB web bundle) | 500 MB – 1 GB+ |
 | **Mental Model** | Messenger: pin only the sessions you use as named chats | Desktop IDE layout squeezed onto a phone | Full local environment on phone |
 | **Android IME & Scrolling** | Native Compose keyboard & smooth scrolling | Frequent IME / viewport quirks | Same as WebView |
 | **Telemetry / Relay** | Direct to your paired host, zero analytics | Depends on wrapper | Local |
@@ -43,8 +43,9 @@ A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/de
 ## What it does
 
 - **Your own chat list.** Tap `+`, pick a folder, pick one of its sessions, give it a name and a colour. Only the sessions you pinned show up — e.g. *Executive Assistant*, *Researcher*, *Finance* instead of a deep tree of session titles.
-- **Native chat.** Pure Kotlin and Jetpack Compose, zero WebView. Markdown, code blocks, collapsed reasoning, tool calls as compact rows, and history paging.
+- **Native chat.** Pure Kotlin and Jetpack Compose. Markdown, code blocks, collapsed reasoning, tool calls as compact rows, and history paging.
 - **Live streaming.** Replies stream in as the model writes them, with a stop button right in the composer.
+- **Visualize cards.** A schedule, chart or diagram the agent draws with the [visualize](https://github.com/Nagi-ovo/dsh-visualize) plugin shows in the chat as a card sized to its content; tap its title to open it full screen. A page-sized one, such as a quiz or a dashboard, opens from its row. The plugin on your computer builds the card's document and the app draws it in a locked-down web view, the only one in the app. Needs a plugin build that serves `/api/dsh-visualize/frame`; without it a card stays a tool row.
 - **Question cards.** When an agent asks you something, the options show as a card above the composer, like a quiz: tap one, pick several, or type your own answer.
 - **Notifications.** A chat you pinned notifies you when it finishes a reply or asks a question, also while the app is closed. Tap to open that chat. Turn it off in Settings.
 - **Agent mode.** Turn it on for a chat from its menu. That chat stops notifying you after every reply and speaks up only when the agent pings you or asks something. Give it a job like “check the build every 10 minutes and ping me when it is green”. Needs the small host plugin in [`host/dsh-ping`](host/dsh-ping) and, for timers, DSH Schedule.
@@ -61,7 +62,7 @@ A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/de
 Download the APK from [Releases](https://github.com/bekov001/dsh-android/releases/latest) and install it, or via USB:
 
 ```bash
-adb install -r DSH-0.6.2.apk
+adb install -r DSH-0.7.0.apk
 ```
 
 Requires Android 10 or newer. Current preview APKs are signed with a debug key.
@@ -120,6 +121,7 @@ Verified against a live DSH host (`0.2.0-rc.2`): pairing, session list, history 
 Planned next:
 
 - [x] Question cards
+- [x] Visualize cards: schedules, charts and diagrams the agent draws
 - [ ] Answering tool approvals on the phone
 - [x] Agent mode with pings (`host/dsh-ping`)
 - [x] Switching a chat's model and reasoning effort

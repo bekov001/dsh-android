@@ -72,6 +72,14 @@ sealed interface ChatItem {
     data class Thinking(override val id: String, val text: String, val streaming: Boolean = false) : ChatItem
     data class Tool(override val id: String, val name: String, val detail: String, val state: ToolState) : ChatItem
     data class Notice(override val id: String, val text: String) : ChatItem
+
+    /**
+     * A card the agent drew with the host's `visualize` tool: a schedule, a
+     * chart, a diagram. [meta] is the tool result's meta as the host sent it;
+     * the host turns it into the document a web view shows. A [page] is built
+     * for a full screen and opens there, with [summary] saying what it is for.
+     */
+    data class Card(override val id: String, val title: String, val page: Boolean, val summary: String?, val meta: JsonObject) : ChatItem
 }
 
 enum class ToolState { Running, Done, Failed }

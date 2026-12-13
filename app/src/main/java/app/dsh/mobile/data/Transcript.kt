@@ -199,6 +199,8 @@ class Transcript {
         val items = ArrayList<ChatItem>()
         val tools = HashMap<String, Int>()
         val approvals = HashMap<String, Int>()
+        val cards = HashMap<String, Int>()
+        val replaced = HashSet<Int>()
         val unsent = LinkedHashMap(pending)
         var turnOpen = false
         var turnSeq = 0L
@@ -251,7 +253,14 @@ class Transcript {
                     val message = data["message"].obj() ?: continue
                     val at = tools[message["toolCallId"].str()]?.takeIf { it >= 0 } ?: continue
                     val failed = message["isError"].bool() == true
-                    items[at] = (items[at] as ChatItem.Tool).copy(state = if (failed) ToolState.Failed else ToolState.Done)
+                    val card = if (failed) null else card(items[at].id, data["meta"].obj())
+                    if (card == null) {
+                        items[at] = (items[at] as ChatItem.Tool).copy(state = if (failed) ToolState.Failed else ToolState.Done)
+                        continue
+                    }
+                    // A patched card keeps its path: only its newest version is shown, where that call ran.
+                    card.meta["path"].str()?.takeIf(String::isNotEmpty)?.let { path -> cards.put(path, at)?.let(replaced::add) }
+                    items[at] = card
                 }
                 // The phone cannot answer an approval: the host only asks clients that hold its
                 // event stream, and one that drops mid-request fails the approval. Say where to look.
@@ -295,6 +304,11 @@ class Transcript {
                     }
                 }
             }
+        }
+        if (replaced.isNotEmpty()) {
+            val kept = items.filterIndexed { index, _ -> index !in replaced }
+            items.clear()
+            items += kept
         }
         live?.let { attempt ->
             for ((index, block) in attempt.blocks) {
@@ -345,6 +359,23 @@ class Transcript {
             val count = summary?.get("shadowedSeqs").arr()?.size ?: return "Context compacted"
             val tokens = summary?.get("shadowedTokenCount").long() ?: return "Context compacted · $count items"
             return "Context compacted · $count items, ~${String.format(Locale.US, "%,d", tokens)} tokens"
+        }
+
+        /**
+         * The card in a `visualize` result's meta, in place of its tool row [id];
+         * null for any other result.
+         */
+        fun card(id: String, meta: JsonObject?): ChatItem.Card? {
+            if (meta == null || meta["kind"].str() != "visualize") return null
+            if (meta["fragment"].str().isNullOrBlank()) return null
+            val mode = meta["mode"].str() ?: return null
+            return ChatItem.Card(
+                id = id.replaceFirst("tool:", "card:"),
+                title = meta["title"].str().orEmpty().ifBlank { "Visualization" },
+                page = mode == "page",
+                summary = meta["summary"].str()?.takeIf(String::isNotBlank),
+                meta = meta,
+            )
         }
 
         /** A short human hint from a tool's JSON arguments: its first string value. */

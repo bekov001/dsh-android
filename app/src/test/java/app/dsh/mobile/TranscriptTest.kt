@@ -53,6 +53,69 @@ class TranscriptTest {
         assertEquals(4L, transcript.cursor)
     }
 
+    private fun call(seq: Int, callId: String, arguments: String = "{}") = json(
+        """{"type":"tool/call","seq":$seq,"data":{"callId":"$callId","name":"visualize","arguments":"$arguments"}}""",
+    )
+
+    private fun result(seq: Int, callId: String, meta: String? = null, failed: Boolean = false) = json(
+        """{"type":"tool/result","seq":$seq,"data":{"message":{"role":"tool","toolCallId":"$callId","isError":$failed,"content":[{"type":"text","text":"Rendered"}]}${meta?.let { ""","meta":$it""" } ?: ""}}}""",
+    )
+
+    private fun meta(fragment: String, path: String, mode: String = "inline", extra: String = "") =
+        """{"kind":"visualize","fragment":"$fragment","title":"Day plan","mode":"$mode","path":"$path","style":"whale"$extra}"""
+
+    @Test
+    fun `a visualize result turns its tool row into a card carrying the meta as it came`() {
+        val transcript = Transcript()
+        transcript.event(call(5, "c1", """{\"title\":\"Day plan\"}"""))
+        assertEquals(ChatItem.Tool("tool:c1", "visualize", "Day plan", ToolState.Running), transcript.render().items.single())
+
+        transcript.event(result(6, "c1", meta("<ul class='viz-schedule'></ul>", "~/cards/a.html")))
+        val card = transcript.render().items.single() as ChatItem.Card
+        assertEquals("card:c1", card.id)
+        assertEquals("Day plan", card.title)
+        assertFalse(card.page)
+        assertEquals(null, card.summary)
+        assertEquals("<ul class='viz-schedule'></ul>", (card.meta["fragment"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals("whale", (card.meta["style"] as kotlinx.serialization.json.JsonPrimitive).content)
+    }
+
+    @Test
+    fun `a page card keeps its summary and a failed or foreign result stays a tool row`() {
+        val transcript = Transcript()
+        transcript.event(call(1, "page"))
+        transcript.event(result(2, "page", meta("<main></main>", "~/cards/p.html", mode = "page", extra = ""","summary":"Quiz on 58 questions"""")))
+        transcript.event(call(3, "bad"))
+        transcript.event(result(4, "bad", failed = true))
+        transcript.event(call(5, "odd"))
+        transcript.event(result(6, "odd", """{"kind":"something-else","fragment":"<p></p>","mode":"inline"}"""))
+        transcript.event(call(7, "empty"))
+        transcript.event(result(8, "empty", meta("", "~/cards/e.html")))
+        val items = transcript.render().items
+        val page = items[0] as ChatItem.Card
+        assertTrue(page.page)
+        assertEquals("Quiz on 58 questions", page.summary)
+        assertEquals(
+            listOf(ToolState.Failed, ToolState.Done, ToolState.Done),
+            items.drop(1).map { (it as ChatItem.Tool).state },
+        )
+    }
+
+    @Test
+    fun `a patched card shows only its newest version, where the patch ran`() {
+        val transcript = Transcript()
+        transcript.event(call(1, "c1"))
+        transcript.event(result(2, "c1", meta("<p>v1</p>", "~/cards/a.html")))
+        transcript.event(assistant(3, """{"type":"text","text":"Fixing the title."}"""))
+        transcript.event(call(4, "c2"))
+        transcript.event(result(5, "c2", meta("<p>v2</p>", "~/cards/a.html")))
+        transcript.event(call(6, "c3"))
+        transcript.event(result(7, "c3", meta("<p>other</p>", "~/cards/b.html")))
+        val items = transcript.render().items
+        assertEquals(listOf("msg:3:0", "card:c2", "card:c3"), items.map { it.id })
+        assertEquals("<p>v2</p>", ((items[1] as ChatItem.Card).meta["fragment"] as kotlinx.serialization.json.JsonPrimitive).content)
+    }
+
     @Test
     fun `a tool call settles with its result and is not doubled by the tool-call event`() {
         val transcript = Transcript()

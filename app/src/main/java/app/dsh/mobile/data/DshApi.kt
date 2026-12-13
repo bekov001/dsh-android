@@ -38,6 +38,15 @@ interface DshApi {
     /** The bytes of the file at an absolute [path] on the computer. */
     suspend fun file(path: String): ByteArray
 
+    /**
+     * The web document that shows a card: the host's visualize plugin builds
+     * it from the card's [meta], in the dark or light scheme and with
+     * [palette] (the plugin's theme token names, CSS colours) so it matches
+     * the app. Null when the host cannot build one, as with a plugin too old
+     * to know phones; the card then stays a tool row.
+     */
+    suspend fun cardDocument(meta: JsonObject, dark: Boolean, palette: Map<String, String>): String?
+
     suspend fun cancel(sessionId: String)
 
     /**
