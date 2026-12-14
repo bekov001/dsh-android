@@ -62,7 +62,7 @@ A native Android client for [DeepSeek Harness](https://github.com/deepseek-ai/de
 Download the APK from [Releases](https://github.com/bekov001/dsh-android/releases/latest) and install it, or via USB:
 
 ```bash
-adb install -r DSH-0.7.0.apk
+adb install -r DSH-0.7.1.apk
 ```
 
 Requires Android 10 or newer. Current preview APKs are signed with a debug key.
