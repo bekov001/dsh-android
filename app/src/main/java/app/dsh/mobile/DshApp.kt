@@ -8,6 +8,7 @@ import app.dsh.mobile.data.ChatCache
 import app.dsh.mobile.data.DshApi
 import app.dsh.mobile.data.DshClient
 import app.dsh.mobile.data.KeystoreVault
+import app.dsh.mobile.data.TickStore
 import java.io.File
 
 class DshApp : Application() {
@@ -19,6 +20,9 @@ class DshApp : Application() {
 
     /** The last messages of each pinned chat of the paired host, for reading offline. */
     val chats: ChatCache by lazy { ChatCache(File(filesDir, "chats")) }
+
+    /** The ticks the user left on the checklists of the cards. */
+    val ticks: TickStore by lazy { TickStore(this) }
 
     /** Whether an activity of the app is on screen, and which chat it shows. */
     @Volatile var foreground = false
