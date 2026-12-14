@@ -58,6 +58,7 @@ import androidx.core.view.NestedScrollingChildHelper
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import app.dsh.mobile.data.ChatItem
+import app.dsh.mobile.data.Ticks
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -108,11 +109,19 @@ private val heights = HashMap<String, Int>()
 
 /**
  * A card in the chat. An inline card is drawn in place at the height of its
- * content; a page is a row that opens it over the whole screen. [fallback]
+ * content; a page is a row that opens it over the whole screen. [ticks] are
+ * the user's on its checklists, and [onTick] takes a new one. [fallback]
  * stands in when the computer cannot build the card's document.
  */
 @Composable
-fun CardRow(item: ChatItem.Card, load: CardLoader, onOpen: (ChatItem.Card) -> Unit, fallback: @Composable () -> Unit) {
+fun CardRow(
+    item: ChatItem.Card,
+    load: CardLoader,
+    ticks: Ticks,
+    onTick: (index: Int, done: Boolean) -> Unit,
+    onOpen: (ChatItem.Card) -> Unit,
+    fallback: @Composable () -> Unit,
+) {
     var attempt by remember(item.id) { mutableIntStateOf(0) }
     // A page loads when it is opened; its row needs no document.
     val document = if (item.page) null else cardDocument(item, load, attempt)
@@ -143,7 +152,7 @@ fun CardRow(item: ChatItem.Card, load: CardLoader, onOpen: (ChatItem.Card) -> Un
             )
             is CardDocument.Ready -> {
                 var height by remember(item.id) { mutableIntStateOf(heights[item.id] ?: MIN_HEIGHT) }
-                CardWeb(document.html, Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(bottom = 8.dp).height(height.dp), inList = true) { measured ->
+                CardWeb(document.html, Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(bottom = 8.dp).height(height.dp), inList = true, ticks, onTick) { measured ->
                     height = measured
                     heights[item.id] = measured
                 }
@@ -154,7 +163,7 @@ fun CardRow(item: ChatItem.Card, load: CardLoader, onOpen: (ChatItem.Card) -> Un
 
 /** One card over the whole screen, scrolling like a web page. */
 @Composable
-fun CardViewer(item: ChatItem.Card, load: CardLoader, onClose: () -> Unit) {
+fun CardViewer(item: ChatItem.Card, load: CardLoader, ticks: Ticks, onTick: (index: Int, done: Boolean) -> Unit, onClose: () -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val palette = LocalPalette.current
         val view = LocalView.current
@@ -179,7 +188,7 @@ fun CardViewer(item: ChatItem.Card, load: CardLoader, onClose: () -> Unit) {
                         modifier = Modifier.padding(24.dp),
                     )
                     CardDocument.Failed -> Text("Can't load this card. Tap to try again.", color = Ink.Muted, modifier = Modifier.clickable { attempt++ }.padding(24.dp))
-                    is CardDocument.Ready -> CardWeb(document.html, Modifier.fillMaxSize().padding(horizontal = if (item.page) 0.dp else 12.dp), inList = false) {}
+                    is CardDocument.Ready -> CardWeb(document.html, Modifier.fillMaxSize().padding(horizontal = if (item.page) 0.dp else 12.dp), inList = false, ticks, onTick) {}
                 }
             }
         }
@@ -189,13 +198,14 @@ fun CardViewer(item: ChatItem.Card, load: CardLoader, onClose: () -> Unit) {
 /**
  * The web view that draws one card document. The document is the agent's own
  * markup and script inside the plugin's frame, so the view gives it nothing:
- * no files, no storage, no navigation, and one bridge method that takes a
- * number. The frame's own policy already cuts it off from the network.
+ * no files, no storage, no navigation, and a bridge that takes a height and a
+ * tick. The frame's own policy already cuts it off from the network.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun CardWeb(html: String, modifier: Modifier, inList: Boolean, onHeight: (Int) -> Unit) {
+private fun CardWeb(html: String, modifier: Modifier, inList: Boolean, ticks: Ticks, onTick: (Int, Boolean) -> Unit, onHeight: (Int) -> Unit) {
     val report by rememberUpdatedState(onHeight)
+    val tick by rememberUpdatedState(onTick)
     AndroidView(
         factory = { context ->
             CardWebView(context, handsOffVertical = inList).apply {
@@ -210,10 +220,16 @@ private fun CardWeb(html: String, modifier: Modifier, inList: Boolean, onHeight:
                 settings.javaScriptCanOpenWindowsAutomatically = false
                 settings.setSupportMultipleWindows(false)
                 settings.setGeolocationEnabled(false)
-                if (inList) addJavascriptInterface(HeightBridge { measured -> post { report(measured) } }, HeightBridge.NAME)
+                val bridge = CardBridge(
+                    onHeight = { measured -> if (inList) post { report(measured) } },
+                    onTick = { index, done -> post { tick(index, done) } },
+                )
+                addJavascriptInterface(bridge, CardBridge.NAME)
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String?) {
-                        view.evaluateJavascript(HeightBridge.SCRIPT, null)
+                        view.evaluateJavascript(CardBridge.FIT, null)
+                        view.evaluateJavascript(CardBridge.CHECKLISTS, null)
+                        showTicks()
                     }
 
                     /** A card never navigates. A link the user tapped opens in the browser; anything else goes nowhere. */
@@ -232,6 +248,7 @@ private fun CardWeb(html: String, modifier: Modifier, inList: Boolean, onHeight:
                 view.tag = html
                 view.loadDataWithBaseURL("about:blank", html, "text/html", "utf-8", null)
             }
+            view.ticks = ticks
         },
         onRelease = WebView::destroy,
         // A web view paints past its own bounds while its page is taller than it; without this it covers what sits above.
@@ -239,11 +256,21 @@ private fun CardWeb(html: String, modifier: Modifier, inList: Boolean, onHeight:
     )
 }
 
-/** What a card's page may call: its content height, in CSS pixels, which a web view lays out as dp. */
-private class HeightBridge(private val report: (Int) -> Unit) {
+/**
+ * What a card's page may call. The page's own script can call it too, with
+ * anything, and off the main thread: each method checks what it is given.
+ */
+private class CardBridge(private val onHeight: (Int) -> Unit, private val onTick: (Int, Boolean) -> Unit) {
+    /** The page's content height, in CSS pixels, which a web view lays out as dp. */
     @JavascriptInterface
     fun height(value: Double) {
-        if (value.isFinite() && value >= 1) report(value.coerceAtMost(MAX_HEIGHT.toDouble()).roundToInt())
+        if (value.isFinite() && value >= 1) onHeight(value.coerceAtMost(MAX_HEIGHT.toDouble()).roundToInt())
+    }
+
+    /** The user ticked or unticked the checklist item with this number. */
+    @JavascriptInterface
+    fun tick(index: Int, done: Boolean) {
+        if (index in 0 until MAX_ITEMS) onTick(index, done)
     }
 
     companion object {
@@ -264,7 +291,7 @@ private class HeightBridge(private val report: (Int) -> Unit) {
          * document's scroll height, which never drops below the view's height,
          * so a card could not shrink.
          */
-        const val SCRIPT = """(function () {
+        const val FIT = """(function () {
   if (window.__dshCard) return;
   window.__dshCard = true;
   var html = document.documentElement, body = document.body;
@@ -324,6 +351,42 @@ private class HeightBridge(private val report: (Int) -> Unit) {
   if (window.visualViewport) visualViewport.addEventListener('resize', refit);
   fit();
 })()"""
+
+        /**
+         * Makes the items of the plugin's checklists tick on a tap.
+         *
+         * The plugin draws a checklist as a picture: a ring by each item,
+         * filled for one written as done. Here an item is a checkbox. A tap
+         * turns it and tells the app, which keeps the tick, and
+         * `__dshTicks` shows the ticks the app holds over what the card was
+         * written with. Items are numbered through the whole card, in the
+         * order they are written.
+         */
+        const val CHECKLISTS = """(function () {
+  if (window.__dshTicks) return;
+  var items = Array.prototype.slice.call(document.querySelectorAll('.viz-checklist li'));
+  var written = items.map(function (item) { return item.classList.contains('done'); });
+  function show(i, done) {
+    items[i].classList.toggle('done', done);
+    items[i].setAttribute('aria-checked', done);
+  }
+  window.__dshTicks = function (ticks) {
+    for (var i = 0; i < items.length; i++) show(i, i in ticks ? ticks[i] : written[i]);
+  };
+  items.forEach(function (item, i) {
+    item.setAttribute('role', 'checkbox');
+    item.setAttribute('aria-checked', written[i]);
+    item.style.cursor = 'pointer';
+    item.style.webkitTapHighlightColor = 'transparent';
+    item.addEventListener('click', function (event) {
+      // A link inside an item opens; it does not tick the item.
+      if (event.target.closest('a')) return;
+      var done = !item.classList.contains('done');
+      show(i, done);
+      try { $NAME.tick(i, done); } catch (e) {}
+    });
+  });
+})()"""
     }
 }
 
@@ -344,6 +407,20 @@ private class CardWebView(context: Context, private val handsOffVertical: Boolea
     private var dragging = false
     private var sideways = false
     private var tracker: VelocityTracker? = null
+
+    /** The user's ticks on the card's checklists. */
+    var ticks: Ticks = emptyMap()
+        set(value) {
+            if (field == value) return
+            field = value
+            showTicks()
+        }
+
+    /** Hands the ticks to the page. A page still loading has no script to take them; it gets them when it finishes. */
+    fun showTicks() {
+        val json = ticks.entries.joinToString(",", "{", "}") { (index, done) -> "\"$index\":$done" }
+        evaluateJavascript("window.__dshTicks && __dshTicks($json)", null)
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -415,3 +492,6 @@ private const val MIN_HEIGHT = 8
 
 /** No inline card is taller than this, whatever its page reports. */
 private const val MAX_HEIGHT = 6000
+
+/** No card has more checklist items than this, whatever its page reports. */
+private const val MAX_ITEMS = 500

@@ -40,6 +40,7 @@ fun App(model: AppViewModel = viewModel()) {
     val state by model.state.collectAsStateWithLifecycle()
     val agents by model.agents.collectAsStateWithLifecycle()
     val link by model.link.collectAsStateWithLifecycle()
+    val ticks by model.ticks.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Agent?>(null) }
     val focus = LocalFocusManager.current
@@ -105,6 +106,8 @@ fun App(model: AppViewModel = viewModel()) {
                     onTranscribe = model::transcribe,
                     onImage = model::image,
                     onCard = model::card,
+                    ticks = ticks[screen.sessionId].orEmpty(),
+                    onTick = model::tick,
                     live = state.live,
                     link = link,
                 )

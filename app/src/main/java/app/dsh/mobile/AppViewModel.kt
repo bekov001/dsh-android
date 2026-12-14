@@ -19,6 +19,7 @@ import app.dsh.mobile.data.QuestionAnswer
 import app.dsh.mobile.data.DshApi
 import app.dsh.mobile.data.Folder
 import app.dsh.mobile.data.SessionInfo
+import app.dsh.mobile.data.Ticks
 import app.dsh.mobile.data.Transcription
 import app.dsh.mobile.data.previewOf
 import app.dsh.mobile.data.wire.UnpairedException
@@ -157,6 +158,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val key = "${chat.sessionId} ${item.id} $dark ${palette.hashCode()}"
         synchronized(cardDocuments) { cardDocuments[key] }?.let { return it }
         return api.cardDocument(item.meta, dark, palette)?.also { synchronized(cardDocuments) { cardDocuments[key] = it } }
+    }
+
+    /** The ticks the user left on the checklists of each chat's cards: by chat, then by card. */
+    val ticks: StateFlow<Map<String, Map<String, Ticks>>> = dsh.ticks.ticks
+
+    /** Tick or untick one checklist item of a card of the open chat. */
+    fun tick(item: ChatItem.Card, index: Int, done: Boolean) {
+        val chat = ui.value.screen as? Screen.Chat ?: return
+        dsh.ticks.set(chat.sessionId, item.id, index, done)
     }
 
     /** An image of the open chat, or null when the host can't give it; the chat then shows a placeholder. */
