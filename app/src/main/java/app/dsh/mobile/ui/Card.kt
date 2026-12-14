@@ -213,7 +213,7 @@ private fun CardWeb(html: String, modifier: Modifier, inList: Boolean, onHeight:
                 if (inList) addJavascriptInterface(HeightBridge { measured -> post { report(measured) } }, HeightBridge.NAME)
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String?) {
-                        if (inList) view.evaluateJavascript(HeightBridge.SCRIPT, null)
+                        view.evaluateJavascript(HeightBridge.SCRIPT, null)
                     }
 
                     /** A card never navigates. A link the user tapped opens in the browser; anything else goes nowhere. */
@@ -250,18 +250,79 @@ private class HeightBridge(private val report: (Int) -> Unit) {
         const val NAME = "dshCardHost"
 
         /**
-         * Reports the body's own height now and whenever it changes. The
-         * frame's reporter sends the document's scroll height, which never
-         * drops below the view's height, so a card could not shrink.
+         * Fits the card to the view's width, then reports its height, now and
+         * whenever either changes.
+         *
+         * A card is written for the chat column of a desktop. On a phone a
+         * wide one runs off the side, or squeezes a row until its text is cut.
+         * Such a card is laid out wider, at the first width where nothing
+         * spills or is cut, and scaled down to the view. What is still cut on
+         * the widest layout is the card's own doing and is left alone. A card
+         * that fits is not touched.
+         *
+         * The height is the body's own: the frame's reporter sends the
+         * document's scroll height, which never drops below the view's height,
+         * so a card could not shrink.
          */
         const val SCRIPT = """(function () {
-  if (window.__dshCardHeight) return;
-  window.__dshCardHeight = true;
-  var send = function () {
-    try { $NAME.height(Math.ceil(document.body.getBoundingClientRect().height)); } catch (e) {}
-  };
-  new ResizeObserver(send).observe(document.body);
-  send();
+  if (window.__dshCard) return;
+  window.__dshCard = true;
+  var html = document.documentElement, body = document.body;
+  var STEPS = [0.92, 0.85, 0.78, 0.72, 0.66, 0.6, 0.55, 0.5];
+  var queued = false;
+  // Elements whose content is wider than their own box and that do not scroll it: text cut off or lying over a neighbour.
+  function squeezed() {
+    var found = [], all = body.getElementsByTagName('*');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.clientWidth === 0 || el.scrollWidth <= el.clientWidth + 1) continue;
+      // A drawing reports sizes for its own shapes that say nothing about layout, and a field scrolls its text itself.
+      if (!(el instanceof HTMLElement) || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') continue;
+      var flow = getComputedStyle(el).overflowX;
+      if (flow !== 'auto' && flow !== 'scroll') found.push(el);
+    }
+    return found;
+  }
+  function spill() { return body.scrollWidth - body.clientWidth; }
+  // The width of the view. Not the document's own: a web view widens that to hold content that runs off the side.
+  function room() { return window.visualViewport ? visualViewport.width : html.clientWidth; }
+  // Lays the body out as wide as it would be shown at this scale.
+  function lay(scale) {
+    body.style.transform = '';
+    body.style.marginBottom = '';
+    body.style.width = room() / scale + 'px';
+  }
+  function fit() {
+    queued = false;
+    var scale = 1;
+    lay(1);
+    if (spill() > 1 || squeezed().length > 0) {
+      scale = STEPS[STEPS.length - 1];
+      lay(scale);
+      var given = squeezed(), most = Math.max(1, spill());
+      for (var i = 0; i < STEPS.length - 1; i++) {
+        lay(STEPS[i]);
+        if (spill() <= most && squeezed().every(function (el) { return given.indexOf(el) >= 0; })) { scale = STEPS[i]; break; }
+      }
+      lay(scale);
+    }
+    if (scale < 1) {
+      body.style.transformOrigin = '0 0';
+      body.style.transform = 'scale(' + scale + ')';
+      // A scaled box keeps its full height in the flow; take the difference back so nothing blank trails the card.
+      body.style.marginBottom = -body.offsetHeight * (1 - scale) + 'px';
+    } else body.style.width = '';
+    try { $NAME.height(Math.ceil(body.getBoundingClientRect().height)); } catch (e) {}
+  }
+  function refit() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(fit);
+  }
+  new ResizeObserver(refit).observe(body);
+  addEventListener('resize', refit);
+  if (window.visualViewport) visualViewport.addEventListener('resize', refit);
+  fit();
 })()"""
     }
 }
