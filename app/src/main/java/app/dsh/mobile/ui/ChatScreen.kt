@@ -130,7 +130,7 @@ fun ChatScreen(
     onImage: ImageLoader = { null },
     onCard: CardLoader = { _, _, _ -> null },
     ticks: Map<String, Ticks> = emptyMap(),
-    onTick: (ChatItem.Card, Int, Boolean) -> Unit = { _, _, _ -> },
+    checklists: Checklists = Checklists.None,
     live: Boolean = true,
     link: Link = Link.Online,
 ) {
@@ -140,7 +140,7 @@ fun ChatScreen(
     var viewing by remember { mutableStateOf<AttachmentLabel?>(null) }
     viewing?.let { photo -> PhotoViewer(photo, onImage, onClose = { viewing = null }) }
     var card by remember { mutableStateOf<ChatItem.Card?>(null) }
-    card?.let { open -> CardViewer(open, onCard, ticks[open.id].orEmpty(), { index, done -> onTick(open, index, done) }, onClose = { card = null }) }
+    card?.let { open -> CardViewer(open, onCard, ticks[open.key].orEmpty(), checklists, onClose = { card = null }) }
     Column(Modifier.fillMaxSize().background(Ink.Bg).systemBarsPadding().imePadding()) {
         // Back and ⋮ sit the same distance from their edges.
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -200,7 +200,7 @@ fun ChatScreen(
                     )
                 }
                 chat == null -> Text(error.orEmpty(), color = Ink.Danger, modifier = Modifier.align(Alignment.Center).padding(32.dp))
-                else -> Transcript(chat, agent.folderPath, onLoadEarlier, onImage, onView = { viewing = it }, onCard = onCard, ticks = ticks, onTick = onTick, onOpenCard = { card = it })
+                else -> Transcript(chat, agent.folderPath, onLoadEarlier, onImage, onView = { viewing = it }, onCard = onCard, ticks = ticks, checklists = checklists, onOpenCard = { card = it })
             }
         }
         if (chat != null && error != null) {
@@ -233,7 +233,7 @@ private fun Transcript(
     onView: (AttachmentLabel) -> Unit,
     onCard: CardLoader,
     ticks: Map<String, Ticks>,
-    onTick: (ChatItem.Card, Int, Boolean) -> Unit,
+    checklists: Checklists,
     onOpenCard: (ChatItem.Card) -> Unit,
 ) {
     val list = rememberLazyListState()
@@ -299,7 +299,7 @@ private fun Transcript(
                 is ChatItem.Thinking -> ThinkingRow(item)
                 is ChatItem.Tool -> ToolRow(item)
                 // A host that cannot build the card's document leaves it as the tool row it was.
-                is ChatItem.Card -> CardRow(item, onCard, ticks[item.id].orEmpty(), { index, done -> onTick(item, index, done) }, onOpenCard) { ToolRow(ChatItem.Tool(item.id, "visualize", item.title, ToolState.Done)) }
+                is ChatItem.Card -> CardRow(item, onCard, ticks[item.key].orEmpty(), checklists, onOpenCard) { ToolRow(ChatItem.Tool(item.id, "visualize", item.title, ToolState.Done)) }
                 is ChatItem.Notice -> Text(item.text, color = Ink.Muted, style = MaterialTheme.typography.bodyMedium)
             }
         }

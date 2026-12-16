@@ -47,6 +47,13 @@ interface DshApi {
      */
     suspend fun cardDocument(meta: JsonObject, dark: Boolean, palette: Map<String, String>): String?
 
+    /**
+     * Send the changes made here to the ticks on this session's [cards] and
+     * get back what the computer holds for those cards, the ticks made on
+     * other devices included. Null when the computer keeps no ticks.
+     */
+    suspend fun ticks(sessionId: String, cards: Map<String, CardTicks>): Map<String, CardTicks>?
+
     suspend fun cancel(sessionId: String)
 
     /**

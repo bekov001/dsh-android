@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +39,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -448,6 +451,22 @@ class DshClient(
         }
     }
 
+    /**
+     * `POST /api/dsh-visualize/ticks`. It runs every few seconds behind an
+     * open checklist, so a failure is the caller's to retry and leaves the
+     * link state to the calls the user is waiting for.
+     */
+    override suspend fun ticks(sessionId: String, cards: Map<String, CardTicks>): Map<String, CardTicks>? {
+        val held = credential()
+        // The computer keeps the latest change of each item, so a second copy of a request changes nothing.
+        val request = Request.Builder().url(held.url("/api/dsh-visualize/ticks"))
+            .post(ticksRequest(sessionId, cards).toString().toRequestBody("application/json".toMediaType())).signed(held).repeatable().build()
+        return http.execute(request).use { response ->
+            val body = withContext(Dispatchers.IO) { response.body?.string().orEmpty() }
+            if (response.isSuccessful) ticksReply(body) else null
+        }
+    }
+
     override suspend fun cancel(sessionId: String) {
         online { rpc.call("session/cancel", buildJsonObject { put("request", buildJsonObject { put("sessionId", sessionId) }) }) }
     }
@@ -511,7 +530,22 @@ class DshClient(
             put("meta", meta)
             put("colorScheme", if (dark) "dark" else "light")
             put("themeVars", buildJsonObject { palette.forEach { (name, value) -> put(name, value) } })
+            // The card's checklists tick by the plugin's own script and report here.
+            put("tickable", true)
         }
+
+        /** The body of a ticks request: the changes to each card on screen, none for a card that is only asked about. */
+        fun ticksRequest(sessionId: String, cards: Map<String, CardTicks>): JsonObject = buildJsonObject {
+            put("session", sessionId)
+            put("cards", Json.encodeToJsonElement(CARDS, cards))
+        }
+
+        /** The ticks in the computer's answer, or null when it is not one. */
+        fun ticksReply(body: String): Map<String, CardTicks>? = runCatching {
+            WireJson.decodeFromJsonElement(CARDS, WireJson.parseToJsonElement(body).obj()!!.getValue("cards"))
+        }.getOrNull()
+
+        private val CARDS = MapSerializer(String.serializer(), MapSerializer(String.serializer(), Tick.serializer()))
 
         private const val PAGE = 40
         private const val MAX_PAGE = 500

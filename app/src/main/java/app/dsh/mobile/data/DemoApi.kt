@@ -110,6 +110,8 @@ class DemoApi : DshApi {
     /** The demo has no computer to build a card's document. */
     override suspend fun cardDocument(meta: JsonObject, dark: Boolean, palette: Map<String, String>): String? = null
 
+    override suspend fun ticks(sessionId: String, cards: Map<String, CardTicks>): Map<String, CardTicks>? = null
+
     override suspend fun voiceAvailable() = true
 
     override suspend fun transcribe(audio: ByteArray, mimeType: String): Transcription {

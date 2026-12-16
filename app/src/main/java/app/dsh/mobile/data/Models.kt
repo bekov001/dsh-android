@@ -79,7 +79,15 @@ sealed interface ChatItem {
      * the host turns it into the document a web view shows. A [page] is built
      * for a full screen and opens there, with [summary] saying what it is for.
      */
-    data class Card(override val id: String, val title: String, val page: Boolean, val summary: String?, val meta: JsonObject) : ChatItem
+    data class Card(override val id: String, val title: String, val page: Boolean, val summary: String?, val meta: JsonObject) : ChatItem {
+        /**
+         * What the plugin knows the card by on every device, for the ticks on
+         * its checklists: its path, which a patched card keeps, else its call.
+         */
+        val key: String get() = meta["path"].str()?.takeIf(String::isNotEmpty) ?: "call:${id.removePrefix("card:")}"
+
+        val hasChecklist: Boolean get() = "viz-checklist" in meta["fragment"].str().orEmpty()
+    }
 }
 
 enum class ToolState { Running, Done, Failed }
