@@ -5,6 +5,7 @@ import app.dsh.mobile.data.DshClient
 import app.dsh.mobile.data.Link
 import app.dsh.mobile.data.wire.Credential
 import app.dsh.mobile.data.wire.CredentialVault
+import app.dsh.mobile.data.wire.RemoteException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -101,6 +102,23 @@ class LiveHostTest {
         // A reply's images are read from the computer by path.
         val picture = File("../docs/hero.png").canonicalFile
         assertArrayEquals(picture.readBytes(), client.file(picture.path))
+
+        // A linked file opens by page, is copied whole, and says why when it can't.
+        val session = candidates.first()
+        val readme = File("../README.md").canonicalFile
+        val page = client.textPage(session, readme.path, offset = 3, limit = 5)
+        assertEquals(readme.readLines().subList(2, 7).joinToString("\n"), page.text)
+        assertEquals(listOf(3, 5, false), listOf(page.offset, page.lines, page.eof))
+        val copy = File.createTempFile("dsh", ".png").apply { deleteOnExit() }
+        client.download(picture.path, copy)
+        assertArrayEquals(picture.readBytes(), copy.readBytes())
+        suspend fun refusal(read: suspend () -> Unit) = try { read(); null } catch (e: RemoteException) { e.code }
+        assertEquals("workspace-file/not-found", refusal { client.textPage(session, readme.path + ".gone", 1, 5) })
+        assertEquals("workspace-file/not-text", refusal { client.textPage(session, picture.path, 1, 5) })
+        assertEquals("workspace-file/not-regular-file", refusal { client.textPage(session, readme.parent!!, 1, 5) })
+        assertEquals("http-404", refusal { client.download(readme.path + ".gone", copy) })
+        val root = folders.first { folder -> folder.sessions.any { it.id == session } }.sessions.first { it.id == session }.folderPath
+        println("session folder entries=${client.folder(session, root).entries.size} outside=${refusal { client.folder(session, "/usr") }}")
 
         // dsh-voice answers its status probe when the plugin is installed. A clip is sent only
         // when DSH_LIVE_VOICE names an audio file: that spends one call on the host's STT chain.

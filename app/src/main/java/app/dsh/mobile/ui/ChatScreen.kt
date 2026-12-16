@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
@@ -105,6 +106,7 @@ import app.dsh.mobile.data.Agent
 import app.dsh.mobile.data.ChatItem
 import app.dsh.mobile.data.ChatSnapshot
 import app.dsh.mobile.data.Link
+import app.dsh.mobile.data.FileLink
 import app.dsh.mobile.data.Ticks
 import app.dsh.mobile.data.ToolState
 import java.io.File
@@ -131,6 +133,7 @@ fun ChatScreen(
     onCard: CardLoader = { _, _, _ -> null },
     ticks: Map<String, Ticks> = emptyMap(),
     checklists: Checklists = Checklists.None,
+    files: Files = Files.None,
     live: Boolean = true,
     link: Link = Link.Online,
 ) {
@@ -141,6 +144,12 @@ fun ChatScreen(
     viewing?.let { photo -> PhotoViewer(photo, onImage, onClose = { viewing = null }) }
     var card by remember { mutableStateOf<ChatItem.Card?>(null) }
     card?.let { open -> CardViewer(open, onCard, ticks[open.key].orEmpty(), checklists, onClose = { card = null }) }
+    // Links lead from one file to the next; closing one goes back to the last.
+    val opened = remember { mutableStateListOf<FileLink>() }
+    val openFile = { link: FileLink ->
+        if (link.isImage) viewing = AttachmentLabel(link.name, image = true, id = "${System.nanoTime()}", path = link.path) else opened += link
+    }
+    opened.lastOrNull()?.let { link -> key(opened.size) { FileViewer(link, files, onImage, openFile, onClose = { opened.removeAt(opened.lastIndex) }) } }
     Column(Modifier.fillMaxSize().background(Ink.Bg).systemBarsPadding().imePadding()) {
         // Back and ⋮ sit the same distance from their edges.
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -200,7 +209,7 @@ fun ChatScreen(
                     )
                 }
                 chat == null -> Text(error.orEmpty(), color = Ink.Danger, modifier = Modifier.align(Alignment.Center).padding(32.dp))
-                else -> Transcript(chat, agent.folderPath, onLoadEarlier, onImage, onView = { viewing = it }, onCard = onCard, ticks = ticks, checklists = checklists, onOpenCard = { card = it })
+                else -> Transcript(chat, agent.folderPath, onLoadEarlier, onImage, onView = { viewing = it }, onCard = onCard, ticks = ticks, checklists = checklists, onOpenCard = { card = it }, onFile = openFile)
             }
         }
         if (chat != null && error != null) {
@@ -235,6 +244,7 @@ private fun Transcript(
     ticks: Map<String, Ticks>,
     checklists: Checklists,
     onOpenCard: (ChatItem.Card) -> Unit,
+    onFile: (FileLink) -> Unit,
 ) {
     val list = rememberLazyListState()
     // Stay pinned to the newest message until the reader scrolls away from it.
@@ -289,7 +299,7 @@ private fun Transcript(
                     }
                 }
                 is ChatItem.Assistant -> Column(Modifier.fillMaxWidth()) {
-                    MarkdownText(item.text, Modifier.fillMaxWidth(), base = folder) { image ->
+                    MarkdownText(item.text, Modifier.fillMaxWidth(), base = folder, onFile = onFile) { image ->
                         // The message is part of the id: an agent may write a new picture to the same path.
                         val file = AttachmentLabel(image.alt, image = true, id = "${item.id} ${image.path}", path = image.path)
                         ReplyImage(file, onImage) { onView(file) }

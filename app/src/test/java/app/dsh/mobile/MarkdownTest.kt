@@ -1,8 +1,8 @@
 package app.dsh.mobile
 
+import app.dsh.mobile.data.localPath
 import app.dsh.mobile.ui.Block
 import app.dsh.mobile.ui.inlineMarkdown
-import app.dsh.mobile.ui.localPath
 import app.dsh.mobile.ui.parseMarkdown
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -61,10 +61,12 @@ class MarkdownTest {
             ),
             parseMarkdown("Start and finish:\n![Start](<gym_refs/pull_1.jpg>)\n![Finish](./gym_refs/pull%202.jpg)\n![](../shared/a.png)", base),
         )
-        val kept = "![web](https://e.com/a.png) ![d](data:image/png;base64,AA) ![h](~/a.png) ![f](file:a.png) ![#](#top)"
+        val kept = "![web](https://e.com/a.png) ![d](data:image/png;base64,AA) ![f](file:a.png) ![#](#top)"
         assertEquals(listOf(Block.Paragraph(kept)), parseMarkdown(kept, base))
         assertEquals("/a.png", localPath("../../../a.png", "/Users/me"))
         assertEquals(null, localPath("a.png", ""))
         assertEquals(null, localPath("a.png", "~/work"))
+        assertEquals("/Users/me/a.png", localPath("~/a.png", base))
+        assertEquals(null, localPath("~/a.png", "/srv/app"))
     }
 }

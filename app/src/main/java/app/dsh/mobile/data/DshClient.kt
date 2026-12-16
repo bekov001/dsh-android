@@ -53,6 +53,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
+import java.io.File
 import java.io.IOException
 import java.util.Base64
 import java.util.TimeZone
@@ -325,10 +327,29 @@ class DshClient(
     }
 
     /** `GET /api/file`, the route the web UI shows local images from. */
-    override suspend fun file(path: String): ByteArray {
+    override suspend fun file(path: String): ByteArray = fetchFile(path) { it.bytes() }
+
+    override suspend fun download(path: String, into: File) = fetchFile(path) { body -> into.outputStream().use { body.byteStream().copyTo(it) }; Unit }
+
+    /** `workspaceFiles/read` and `list`, which the web UI opens file links with. Files are read wherever the host may read them. */
+    override suspend fun textPage(sessionId: String, path: String, offset: Int, limit: Int): TextPage {
+        val args = buildJsonObject {
+            put("workspaceFileScopeId", sessionId)
+            put("path", path)
+            put("range", buildJsonObject { put("offset", offset); put("limit", limit) })
+        }
+        return online { rpc.call("workspaceFiles/read", args, TextPage.serializer()) } ?: throw IOException("The computer sent no text.")
+    }
+
+    override suspend fun folder(sessionId: String, path: String): FolderPage {
+        val args = buildJsonObject { put("workspaceFileScopeId", sessionId); put("path", path) }
+        return online { rpc.call("workspaceFiles/list", args, FolderPage.serializer()) } ?: throw IOException("The computer sent no list.")
+    }
+
+    private suspend fun <T> fetchFile(path: String, read: (ResponseBody) -> T): T {
         val held = credential()
         val url = held.url("/api/file").toHttpUrl().newBuilder().addQueryParameter("path", path).build()
-        return online { fetchFile(held, url, followVersion = true) }
+        return online { fetchFile(held, url, followVersion = true, read) }
     }
 
     /**
@@ -336,7 +357,7 @@ class DshClient(
      * version (`&v=`). Only that query-only redirect is followed, once, so the
      * credential headers never leave the route.
      */
-    private suspend fun fetchFile(held: Credential, url: HttpUrl, followVersion: Boolean): ByteArray {
+    private suspend fun <T> fetchFile(held: Credential, url: HttpUrl, followVersion: Boolean, read: (ResponseBody) -> T): T {
         val versioned = http.execute(Request.Builder().url(url).signed(held).build()).use { response ->
             if (response.code == 401) throw UnpairedException()
             val next = response.header("Location")
@@ -345,11 +366,11 @@ class DshClient(
                 ?.takeIf { it.host == url.host && it.port == url.port && it.encodedPath == url.encodedPath }
             if (next == null) {
                 if (!response.isSuccessful) throw RemoteException("http-${response.code}", "The computer can't show this file (${response.code}).")
-                return withContext(Dispatchers.IO) { response.body!!.bytes() }
+                return withContext(Dispatchers.IO) { read(response.body!!) }
             }
             next
         }
-        return fetchFile(held, versioned, followVersion = false)
+        return fetchFile(held, versioned, followVersion = false, read)
     }
 
     override suspend fun models(): ModelCatalog =

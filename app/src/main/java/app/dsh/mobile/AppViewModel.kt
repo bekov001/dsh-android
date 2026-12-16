@@ -26,6 +26,7 @@ import app.dsh.mobile.data.previewOf
 import app.dsh.mobile.data.wire.UnpairedException
 import app.dsh.mobile.ui.Accent
 import app.dsh.mobile.ui.Checklists
+import app.dsh.mobile.ui.Files
 import app.dsh.mobile.ui.ThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 sealed interface Screen {
     data object Connect : Screen
@@ -173,6 +175,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         override suspend fun follow(card: ChatItem.Card) = tickSync.follow(sessionId, card.key)
         override fun tick(card: ChatItem.Card, item: String, done: Boolean?) = tickSync.tick(sessionId, card.key, item, done)
         override fun takeNumbered(card: ChatItem.Card) = dsh.ticks.takeNumbered(sessionId, card.id)
+    }
+
+    /** The files one chat's replies link to, as its screen opens them. */
+    fun files(sessionId: String): Files = object : Files {
+        override suspend fun page(path: String, offset: Int) = api.textPage(sessionId, path, offset, Files.PAGE)
+        override suspend fun folder(path: String) = api.folder(sessionId, path)
+
+        override suspend fun fetch(path: String): File {
+            val shelf = File(getApplication<Application>().cacheDir, "files")
+            // Another app may still be reading a file opened a moment ago, so only old ones go.
+            withContext(disk) { shelf.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }?.forEach(File::deleteRecursively) }
+            val copy = File(shelf, "${path.hashCode().toUInt()}-${System.currentTimeMillis()}/${path.substringAfterLast('/')}")
+            copy.parentFile!!.mkdirs()
+            return try {
+                api.download(path, copy)
+                copy
+            } catch (e: Throwable) {
+                copy.parentFile!!.deleteRecursively()
+                throw e
+            }
+        }
     }
 
     /** An image of the open chat, or null when the host can't give it; the chat then shows a placeholder. */

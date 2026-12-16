@@ -22,12 +22,15 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
@@ -38,12 +41,14 @@ import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
+import app.dsh.mobile.data.FileLink
+import app.dsh.mobile.data.fileLink
+import app.dsh.mobile.data.localPath
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.dsh.mobile.data.texRuns
-import java.net.URLDecoder
 
 /** One block of a parsed markdown message. */
 sealed interface Block {
@@ -101,32 +106,6 @@ private fun isTableStart(lines: List<String>, i: Int): Boolean {
 
 /** Inline code, which is skipped, or an image. The path may be in `<>`. */
 private val IMAGE = Regex("`[^`]*`|!\\[([^\\]]*)]\\(\\s*(?:<([^>\\n]+)>|([^)\\n]+?))(?:\\s+\"[^\"]*\")?\\s*\\)")
-
-/** A URL scheme such as `https:` or `data:`. */
-private val SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
-
-/**
- * The file an image names on the computer, else null. A relative path is
- * resolved against [base], the folder the session runs in; without one it
- * stays text.
- */
-internal fun localPath(target: String, base: String?): String? {
-    val decoded = target.removePrefix("file://").let { path ->
-        if ('%' !in path) path
-        else runCatching { URLDecoder.decode(path.replace("+", "%2B"), "UTF-8") }.getOrDefault(path)
-    }
-    if (decoded.startsWith("//")) return null
-    if (decoded.startsWith("/")) return decoded
-    if (target.startsWith("file:") || base.isNullOrBlank() || !base.startsWith("/")) return null
-    if (decoded.isBlank() || decoded.startsWith("#") || decoded.startsWith("~") || SCHEME.containsMatchIn(decoded)) return null
-    val parts = mutableListOf<String>()
-    for (part in "${base.trimEnd('/')}/$decoded".split('/')) when (part) {
-        "", "." -> Unit
-        ".." -> parts.removeLastOrNull()
-        else -> parts += part
-    }
-    return parts.joinToString("/", prefix = "/")
-}
 
 /**
  * Split text into its own runs and the local images between them. Images on
@@ -249,17 +228,29 @@ private val INLINE = Regex(
         "|\\\\([\\\\`*_{}\\[\\]()#+\\-.!$|~<>])" +
         "|\\*\\*(.+?)\\*\\*" +
         "|(?<![\\w*])\\*(?!\\s)(.+?)(?<!\\s)\\*(?![\\w*])" +
-        "|!?\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)" +
+        // A link: its text, then the target in `<>` or bare, with paired brackets. Agents also put
+        // the line after the `>`, or leave the `>` out.
+        "|!?\\[((?:\\\\.|[^\\]\\\\])+)]\\(\\s*(?:<([^<>\\n]+)>(:\\d+(?:-\\d+)?)?|<([^<>()\\n]+)|((?:[^()\\s<]|\\([^()\\s]*\\))+))(?:\\s+\"[^\"]*\")?\\s*\\)" +
         "|(https?://[^\\s<>)\\]]+)",
 )
+
+/** Targets the phone itself opens: a browser, a mail app, the dialer. */
+private val OUTSIDE = Regex("^(?:https?://|mailto:|tel:)", RegexOption.IGNORE_CASE)
+
+/** A bare word in brackets, as in `handlers[event](data)`, is code rather than a path, unless it is the link's text too. */
+private fun looksLikePath(target: String) = target.any { it == '/' || it == '.' }
 
 /**
  * Inline markdown as styled text: code, math (`$...$`, `\\(...\\)`), backslash
  * escapes, bold, italic, links and bare URLs. A `$` opens math only when a
  * non-space follows it and closes it only when no word character follows,
  * so prices like "$5 and $10" stay text.
+ *
+ * A link to a file on the computer, relative to [base] or absolute, reports
+ * to [files] with its target as the tag. A link that leads nowhere the phone
+ * can go is its text alone.
  */
-fun inlineMarkdown(text: String, palette: Palette = Palette.Dark): AnnotatedString = buildAnnotatedString {
+fun inlineMarkdown(text: String, palette: Palette = Palette.Dark, base: String? = null, files: LinkInteractionListener? = null): AnnotatedString = buildAnnotatedString {
     val link = TextLinkStyles(SpanStyle(color = palette.accent, textDecoration = TextDecoration.None))
     var at = 0
     for (match in INLINE.findAll(text)) {
@@ -270,15 +261,33 @@ fun inlineMarkdown(text: String, palette: Palette = Palette.Dark): AnnotatedStri
             group[1].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = palette.raised, fontSize = 14.sp)) { append(group[1]) }
             math != null -> appendTex(math)
             group[6].isNotEmpty() -> append(group[6])
-            group[7].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(inlineMarkdown(group[7], palette)) }
-            group[8].isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(group[8]) }
-            group[10].isNotEmpty() -> withLink(LinkAnnotation.Url(group[10], link)) { append(group[9]) }
-            else -> withLink(LinkAnnotation.Url(group[11], link)) { append(group[11]) }
+            group[7].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(inlineMarkdown(group[7], palette, base, files)) }
+            group[8].isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(inlineMarkdown(group[8], palette, base, files)) }
+            group[14].isNotEmpty() -> withLink(LinkAnnotation.Url(group[14], link)) { append(group[14]) }
+            else -> {
+                val bare = group[13]
+                val target = (group[10] + group[11]).ifEmpty { group[12] }.ifEmpty { bare }
+                val label = linkLabel(group[9], palette)
+                when {
+                    OUTSIDE.containsMatchIn(target) -> withLink(LinkAnnotation.Url(target, link)) { append(label) }
+                    bare.isNotEmpty() && !looksLikePath(bare) && bare != label.text && !bare.startsWith("#") -> append(match.value)
+                    files != null && fileLink(target, base) != null -> withLink(LinkAnnotation.Clickable(target, link, files)) { append(label) }
+                    else -> append(label)
+                }
+            }
         }
         at = match.range.last + 1
     }
     append(text, at, text.length)
 }
+
+/** A link's own text: styled like any other, but with no link inside the link. */
+private fun linkLabel(text: String, palette: Palette): AnnotatedString =
+    if ("://" in text) AnnotatedString(text) else AnnotatedString.Builder().apply {
+        val styled = inlineMarkdown(text, palette)
+        append(styled.text)
+        styled.spanStyles.forEach { addStyle(it.item, it.start, it.end) }
+    }.toAnnotatedString()
 
 private val SUPERSCRIPT = SpanStyle(fontSize = 0.72.em, baselineShift = BaselineShift(0.42f))
 private val SUBSCRIPT = SpanStyle(fontSize = 0.72.em, baselineShift = BaselineShift(-0.22f))
@@ -301,25 +310,29 @@ fun AnnotatedString.Builder.appendTex(tex: String) {
 }
 
 @Composable
-fun MarkdownText(source: String, modifier: Modifier = Modifier, base: String? = null, image: @Composable (Block.Image) -> Unit) {
+fun MarkdownText(source: String, modifier: Modifier = Modifier, base: String? = null, onFile: (FileLink) -> Unit, image: @Composable (Block.Image) -> Unit) {
     val blocks = remember(source, base) { parseMarkdown(source, base) }
     val palette = LocalPalette.current
+    val open by rememberUpdatedState(onFile)
+    // One listener for every link, so a text built again is equal to the last one.
+    val files = remember(base) { LinkInteractionListener { link -> ((link as? LinkAnnotation.Clickable)?.let { fileLink(it.tag, base) })?.let { open(it) } } }
+    fun inline(text: String) = inlineMarkdown(text, palette, base, files)
     SelectionContainer(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             for (block in blocks) when (block) {
-                is Block.Paragraph -> Text(inlineMarkdown(block.text, palette), style = MaterialTheme.typography.bodyLarge)
+                is Block.Paragraph -> Text(inline(block.text), style = MaterialTheme.typography.bodyLarge)
                 is Block.Heading -> Text(
-                    inlineMarkdown(block.text, palette),
+                    inline(block.text),
                     style = if (block.level <= 2) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(top = 4.dp),
                 )
                 is Block.Code -> CodeBlock(block)
                 is Block.Bullet -> Row(Modifier.padding(start = (block.depth * 16).dp)) {
                     Text(block.marker, color = Ink.Muted, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.width(24.dp))
-                    Text(inlineMarkdown(block.text, palette), style = MaterialTheme.typography.bodyLarge)
+                    Text(inline(block.text), style = MaterialTheme.typography.bodyLarge)
                 }
                 is Block.Quote -> Text(
-                    inlineMarkdown(block.text, palette),
+                    inline(block.text),
                     color = Ink.Muted,
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.padding(start = 12.dp),
@@ -335,7 +348,7 @@ fun MarkdownText(source: String, modifier: Modifier = Modifier, base: String? = 
                         .horizontalScroll(rememberScrollState())
                         .padding(vertical = 4.dp),
                 )
-                is Block.Table -> TableBlock(block, palette)
+                is Block.Table -> TableBlock(block, palette, base, files)
                 is Block.Image -> image(block)
                 Block.Rule -> androidx.compose.material3.HorizontalDivider(color = Ink.Line)
             }
@@ -355,14 +368,14 @@ private class TableGrid {
  * sideways when it is wider than the screen.
  */
 @Composable
-private fun TableBlock(table: Block.Table, palette: Palette) {
+private fun TableBlock(table: Block.Table, palette: Palette, base: String?, files: LinkInteractionListener) {
     val grid = remember { TableGrid() }
     val line = Ink.Line
     val head = palette.raised
     val count = table.header.size
-    val cells = remember(table) {
-        table.header.map { inlineMarkdown(it, palette) to true } +
-            table.rows.flatten().map { inlineMarkdown(it, palette) to false }
+    val cells = remember(table, palette, files) {
+        table.header.map { inlineMarkdown(it, palette, base, files) to true } +
+            table.rows.flatten().map { inlineMarkdown(it, palette, base, files) to false }
     }
     Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
         Layout(

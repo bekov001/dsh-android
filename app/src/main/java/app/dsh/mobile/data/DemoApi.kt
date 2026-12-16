@@ -1,5 +1,6 @@
 package app.dsh.mobile.data
 
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -76,6 +77,12 @@ class DemoApi : DshApi {
     override suspend fun image(sessionId: String, ref: JsonObject): ByteArray = throw IOException("No such photo in the demo.")
 
     override suspend fun file(path: String): ByteArray = throw IOException("No files in the demo.")
+
+    override suspend fun download(path: String, into: File) = throw IOException("No files in the demo.")
+
+    override suspend fun textPage(sessionId: String, path: String, offset: Int, limit: Int): TextPage = throw IOException("No files in the demo.")
+
+    override suspend fun folder(sessionId: String, path: String): FolderPage = throw IOException("No files in the demo.")
 
     override suspend fun cancel(sessionId: String) = chat(sessionId).update {
         if (!it.running) it else it.copy(items = it.items + ChatItem.Notice("stop${System.nanoTime()}", "Stopped"), running = false)

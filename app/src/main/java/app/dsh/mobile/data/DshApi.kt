@@ -1,8 +1,10 @@
 package app.dsh.mobile.data
 
+import app.dsh.mobile.data.wire.RemoteException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonObject
+import java.io.File
 
 /** The host as the UI sees it; [DshClient] speaks the DSH wire protocol. */
 interface DshApi {
@@ -37,6 +39,19 @@ interface DshApi {
 
     /** The bytes of the file at an absolute [path] on the computer. */
     suspend fun file(path: String): ByteArray
+
+    /** Copy the file at an absolute [path] on the computer to [into] on the phone. */
+    suspend fun download(path: String, into: File)
+
+    /**
+     * A page of the text file at [path], from the 1-based line [offset].
+     * Throws a [RemoteException] whose code says why there is none: the file
+     * is gone, is not text, or is a folder.
+     */
+    suspend fun textPage(sessionId: String, path: String, offset: Int, limit: Int): TextPage
+
+    /** What the folder at [path] holds. The computer lists only folders inside the session's own. */
+    suspend fun folder(sessionId: String, path: String): FolderPage
 
     /**
      * The web document that shows a card: the host's visualize plugin builds
