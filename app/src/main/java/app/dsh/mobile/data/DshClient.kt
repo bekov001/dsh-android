@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +39,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -50,6 +53,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
+import java.io.File
 import java.io.IOException
 import java.util.Base64
 import java.util.TimeZone
@@ -322,10 +327,29 @@ class DshClient(
     }
 
     /** `GET /api/file`, the route the web UI shows local images from. */
-    override suspend fun file(path: String): ByteArray {
+    override suspend fun file(path: String): ByteArray = fetchFile(path) { it.bytes() }
+
+    override suspend fun download(path: String, into: File) = fetchFile(path) { body -> into.outputStream().use { body.byteStream().copyTo(it) }; Unit }
+
+    /** `workspaceFiles/read` and `list`, which the web UI opens file links with. Files are read wherever the host may read them. */
+    override suspend fun textPage(sessionId: String, path: String, offset: Int, limit: Int): TextPage {
+        val args = buildJsonObject {
+            put("workspaceFileScopeId", sessionId)
+            put("path", path)
+            put("range", buildJsonObject { put("offset", offset); put("limit", limit) })
+        }
+        return online { rpc.call("workspaceFiles/read", args, TextPage.serializer()) } ?: throw IOException("The computer sent no text.")
+    }
+
+    override suspend fun folder(sessionId: String, path: String): FolderPage {
+        val args = buildJsonObject { put("workspaceFileScopeId", sessionId); put("path", path) }
+        return online { rpc.call("workspaceFiles/list", args, FolderPage.serializer()) } ?: throw IOException("The computer sent no list.")
+    }
+
+    private suspend fun <T> fetchFile(path: String, read: (ResponseBody) -> T): T {
         val held = credential()
         val url = held.url("/api/file").toHttpUrl().newBuilder().addQueryParameter("path", path).build()
-        return online { fetchFile(held, url, followVersion = true) }
+        return online { fetchFile(held, url, followVersion = true, read) }
     }
 
     /**
@@ -333,7 +357,7 @@ class DshClient(
      * version (`&v=`). Only that query-only redirect is followed, once, so the
      * credential headers never leave the route.
      */
-    private suspend fun fetchFile(held: Credential, url: HttpUrl, followVersion: Boolean): ByteArray {
+    private suspend fun <T> fetchFile(held: Credential, url: HttpUrl, followVersion: Boolean, read: (ResponseBody) -> T): T {
         val versioned = http.execute(Request.Builder().url(url).signed(held).build()).use { response ->
             if (response.code == 401) throw UnpairedException()
             val next = response.header("Location")
@@ -342,11 +366,11 @@ class DshClient(
                 ?.takeIf { it.host == url.host && it.port == url.port && it.encodedPath == url.encodedPath }
             if (next == null) {
                 if (!response.isSuccessful) throw RemoteException("http-${response.code}", "The computer can't show this file (${response.code}).")
-                return withContext(Dispatchers.IO) { response.body!!.bytes() }
+                return withContext(Dispatchers.IO) { read(response.body!!) }
             }
             next
         }
-        return fetchFile(held, versioned, followVersion = false)
+        return fetchFile(held, versioned, followVersion = false, read)
     }
 
     override suspend fun models(): ModelCatalog =
@@ -448,6 +472,22 @@ class DshClient(
         }
     }
 
+    /**
+     * `POST /api/dsh-visualize/ticks`. It runs every few seconds behind an
+     * open checklist, so a failure is the caller's to retry and leaves the
+     * link state to the calls the user is waiting for.
+     */
+    override suspend fun ticks(sessionId: String, cards: Map<String, CardTicks>): Map<String, CardTicks>? {
+        val held = credential()
+        // The computer keeps the latest change of each item, so a second copy of a request changes nothing.
+        val request = Request.Builder().url(held.url("/api/dsh-visualize/ticks"))
+            .post(ticksRequest(sessionId, cards).toString().toRequestBody("application/json".toMediaType())).signed(held).repeatable().build()
+        return http.execute(request).use { response ->
+            val body = withContext(Dispatchers.IO) { response.body?.string().orEmpty() }
+            if (response.isSuccessful) ticksReply(body) else null
+        }
+    }
+
     override suspend fun cancel(sessionId: String) {
         online { rpc.call("session/cancel", buildJsonObject { put("request", buildJsonObject { put("sessionId", sessionId) }) }) }
     }
@@ -511,7 +551,22 @@ class DshClient(
             put("meta", meta)
             put("colorScheme", if (dark) "dark" else "light")
             put("themeVars", buildJsonObject { palette.forEach { (name, value) -> put(name, value) } })
+            // The card's checklists tick by the plugin's own script and report here.
+            put("tickable", true)
         }
+
+        /** The body of a ticks request: the changes to each card on screen, none for a card that is only asked about. */
+        fun ticksRequest(sessionId: String, cards: Map<String, CardTicks>): JsonObject = buildJsonObject {
+            put("session", sessionId)
+            put("cards", Json.encodeToJsonElement(CARDS, cards))
+        }
+
+        /** The ticks in the computer's answer, or null when it is not one. */
+        fun ticksReply(body: String): Map<String, CardTicks>? = runCatching {
+            WireJson.decodeFromJsonElement(CARDS, WireJson.parseToJsonElement(body).obj()!!.getValue("cards"))
+        }.getOrNull()
+
+        private val CARDS = MapSerializer(String.serializer(), MapSerializer(String.serializer(), Tick.serializer()))
 
         private const val PAGE = 40
         private const val MAX_PAGE = 500

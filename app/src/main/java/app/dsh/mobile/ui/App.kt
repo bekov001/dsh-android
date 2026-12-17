@@ -107,7 +107,8 @@ fun App(model: AppViewModel = viewModel()) {
                     onImage = model::image,
                     onCard = model::card,
                     ticks = ticks[screen.sessionId].orEmpty(),
-                    onTick = model::tick,
+                    files = remember(model, screen.sessionId) { model.files(screen.sessionId) },
+                    checklists = remember(model, screen.sessionId) { model.checklists(screen.sessionId) },
                     live = state.live,
                     link = link,
                 )

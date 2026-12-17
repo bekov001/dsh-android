@@ -1,5 +1,6 @@
 package app.dsh.mobile.data
 
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -77,6 +78,12 @@ class DemoApi : DshApi {
 
     override suspend fun file(path: String): ByteArray = throw IOException("No files in the demo.")
 
+    override suspend fun download(path: String, into: File) = throw IOException("No files in the demo.")
+
+    override suspend fun textPage(sessionId: String, path: String, offset: Int, limit: Int): TextPage = throw IOException("No files in the demo.")
+
+    override suspend fun folder(sessionId: String, path: String): FolderPage = throw IOException("No files in the demo.")
+
     override suspend fun cancel(sessionId: String) = chat(sessionId).update {
         if (!it.running) it else it.copy(items = it.items + ChatItem.Notice("stop${System.nanoTime()}", "Stopped"), running = false)
     }
@@ -109,6 +116,8 @@ class DemoApi : DshApi {
     /** The demo has a voice: a take is recorded, then dropped, and a canned line comes back. */
     /** The demo has no computer to build a card's document. */
     override suspend fun cardDocument(meta: JsonObject, dark: Boolean, palette: Map<String, String>): String? = null
+
+    override suspend fun ticks(sessionId: String, cards: Map<String, CardTicks>): Map<String, CardTicks>? = null
 
     override suspend fun voiceAvailable() = true
 

@@ -19,11 +19,14 @@ import app.dsh.mobile.data.QuestionAnswer
 import app.dsh.mobile.data.DshApi
 import app.dsh.mobile.data.Folder
 import app.dsh.mobile.data.SessionInfo
+import app.dsh.mobile.data.TickSync
 import app.dsh.mobile.data.Ticks
 import app.dsh.mobile.data.Transcription
 import app.dsh.mobile.data.previewOf
 import app.dsh.mobile.data.wire.UnpairedException
 import app.dsh.mobile.ui.Accent
+import app.dsh.mobile.ui.Checklists
+import app.dsh.mobile.ui.Files
 import app.dsh.mobile.ui.ThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +41,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 sealed interface Screen {
     data object Connect : Screen
@@ -160,13 +164,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return api.cardDocument(item.meta, dark, palette)?.also { synchronized(cardDocuments) { cardDocuments[key] = it } }
     }
 
-    /** The ticks the user left on the checklists of each chat's cards: by chat, then by card. */
+    /** The ticks on the checklists of each chat's cards: by chat, then by card. */
     val ticks: StateFlow<Map<String, Map<String, Ticks>>> = dsh.ticks.ticks
 
-    /** Tick or untick one checklist item of a card of the open chat. */
-    fun tick(item: ChatItem.Card, index: Int, done: Boolean) {
-        val chat = ui.value.screen as? Screen.Chat ?: return
-        dsh.ticks.set(chat.sessionId, item.id, index, done)
+    private val tickSync = TickSync(dsh.ticks) { sessionId, cards -> api.ticks(sessionId, cards) }
+        .also { sync -> viewModelScope.launch { sync.run() } }
+
+    /** The checklists of one chat's cards, as its screen uses them. */
+    fun checklists(sessionId: String): Checklists = object : Checklists {
+        override suspend fun follow(card: ChatItem.Card) = tickSync.follow(sessionId, card.key)
+        override fun tick(card: ChatItem.Card, item: String, done: Boolean?) = tickSync.tick(sessionId, card.key, item, done)
+        override fun takeNumbered(card: ChatItem.Card) = dsh.ticks.takeNumbered(sessionId, card.id)
+    }
+
+    /** The files one chat's replies link to, as its screen opens them. */
+    fun files(sessionId: String): Files = object : Files {
+        override suspend fun page(path: String, offset: Int) = api.textPage(sessionId, path, offset, Files.PAGE)
+        override suspend fun folder(path: String) = api.folder(sessionId, path)
+
+        override suspend fun fetch(path: String): File {
+            val shelf = File(getApplication<Application>().cacheDir, "files")
+            // Another app may still be reading a file opened a moment ago, so only old ones go.
+            withContext(disk) { shelf.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }?.forEach(File::deleteRecursively) }
+            val copy = File(shelf, "${path.hashCode().toUInt()}-${System.currentTimeMillis()}/${path.substringAfterLast('/')}")
+            copy.parentFile!!.mkdirs()
+            return try {
+                api.download(path, copy)
+                copy
+            } catch (e: Throwable) {
+                copy.parentFile!!.deleteRecursively()
+                throw e
+            }
+        }
     }
 
     /** An image of the open chat, or null when the host can't give it; the chat then shows a placeholder. */

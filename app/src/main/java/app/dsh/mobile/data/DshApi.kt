@@ -1,8 +1,10 @@
 package app.dsh.mobile.data
 
+import app.dsh.mobile.data.wire.RemoteException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonObject
+import java.io.File
 
 /** The host as the UI sees it; [DshClient] speaks the DSH wire protocol. */
 interface DshApi {
@@ -38,6 +40,19 @@ interface DshApi {
     /** The bytes of the file at an absolute [path] on the computer. */
     suspend fun file(path: String): ByteArray
 
+    /** Copy the file at an absolute [path] on the computer to [into] on the phone. */
+    suspend fun download(path: String, into: File)
+
+    /**
+     * A page of the text file at [path], from the 1-based line [offset].
+     * Throws a [RemoteException] whose code says why there is none: the file
+     * is gone, is not text, or is a folder.
+     */
+    suspend fun textPage(sessionId: String, path: String, offset: Int, limit: Int): TextPage
+
+    /** What the folder at [path] holds. The computer lists only folders inside the session's own. */
+    suspend fun folder(sessionId: String, path: String): FolderPage
+
     /**
      * The web document that shows a card: the host's visualize plugin builds
      * it from the card's [meta], in the dark or light scheme and with
@@ -46,6 +61,13 @@ interface DshApi {
      * to know phones; the card then stays a tool row.
      */
     suspend fun cardDocument(meta: JsonObject, dark: Boolean, palette: Map<String, String>): String?
+
+    /**
+     * Send the changes made here to the ticks on this session's [cards] and
+     * get back what the computer holds for those cards, the ticks made on
+     * other devices included. Null when the computer keeps no ticks.
+     */
+    suspend fun ticks(sessionId: String, cards: Map<String, CardTicks>): Map<String, CardTicks>?
 
     suspend fun cancel(sessionId: String)
 
